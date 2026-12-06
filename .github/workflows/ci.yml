@@ -46,4 +46,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x gradlew
-          ./gradlew :patches:buildAndroid :patches:test :patches:generatePatchesList --no-daemon
+          ./gradlew :patches:test :patches:generatePatchesList --no-daemon
+          ./gradlew :patches:buildAndroid --no-daemon
+          VERSION=$(grep -E '^version\s*=' gradle.properties | cut -d'=' -f2 | tr -d ' \r')
+          unzip -l "patches/build/libs/patches-${VERSION}.mpp" | grep -q "classes\.dex"

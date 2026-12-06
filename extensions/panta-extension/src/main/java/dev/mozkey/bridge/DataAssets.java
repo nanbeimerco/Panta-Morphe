@@ -29,9 +29,9 @@ final class DataAssets {
     static final String ZENZ_ASSET_PATH = "mozkey/zenz.gguf";
 
     static final String MOZC_DOWNLOAD_URL =
-        "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/mozc.data";
+        "https://github.com/nanbeimerco/Panta-Morphe/releases/download/v1.0.0/mozc.data";
     static final String ZENZ_DOWNLOAD_URL =
-        "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/zenz-v3.2-small-Q5_K_M.gguf";
+        "https://github.com/nanbeimerco/Panta-Morphe/releases/download/v1.0.0/zenz-v3.2-small-Q5_K_M.gguf";
 
     static final String MOZC_EXPECTED_SHA256 =
         "049fabea9f05ea845f547090d080aab0ae53daf36cf7ec9b74fd961913500fa4";
