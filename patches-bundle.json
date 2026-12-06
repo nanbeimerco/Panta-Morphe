@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "created_at": "2026-12-06T18:32:00",
-  "description": "### Panta-Morphe (v1.0.2)\n\n* **Recommended Base APK (APKMirror)**: Download the standalone **`arm64-v8a` `.apk`** (NOT `.apkm` bundle) of Gboard `18.6.3.1002251336-release` from APKMirror: https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-6-3-1002251336-release/\n* **Fix Morphe Manager Suggested Version**: Mark Gboard `18.6.10` as experimental so Morphe Manager suggests the stable `18.6.3.1002251336-release-arm64-v8a` single APK by default.\n* **Fix Package Rename on Gboard `18.6.10` in Morphe Manager**: Allow `Package Rename` to succeed on `18.6.10` without requiring manual `signing_certificate_sha256` input.\n\nIncludes all PixelBoard patches + Mozkey Japanese Engine + Panta Science Theme + Panta Branding (`dev.mozkey.panta.gboard`).",
+  "version": "1.0.3",
+  "created_at": "2026-12-06T18:52:00",
+  "description": "### Panta-Morphe (v1.0.3)\n\n* **Fix Japanese Input After First-Time `mozc.data` Install**: Automatically restart the keyboard process cleanly after importing/downloading `mozc.data` so `MozkeyBridge.bind()` initializes before Gboard's `SessionExecutor` creates its session (fixes Romaji/12-key outputting raw ASCII right after download).\n* **Require Standalone `.apk` & Guide to APKMirror**: Set `ApkFileType.APK_REQUIRED` and include the APKMirror link for Gboard `18.6.3.1002251336-release` directly in Morphe compatibility metadata.\n\n* **Recommended Base APK (APKMirror)**: https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-6-3-1002251336-release/",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }

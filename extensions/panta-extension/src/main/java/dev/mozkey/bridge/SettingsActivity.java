@@ -290,7 +290,12 @@ public final class SettingsActivity extends Activity {
                 d.dismissAnimated();
                 DataAssets.deleteFile(target);
                 refreshDataStatus();
-                Toast.makeText(this, title + " を削除しました", Toast.LENGTH_SHORT).show();
+                if (!isZenz && MozkeyBridge.isBound()) {
+                    Toast.makeText(this, title + " を削除しました。キーボードを再起動します...", Toast.LENGTH_SHORT).show();
+                    scheduleProcessRestart();
+                } else {
+                    Toast.makeText(this, title + " を削除しました", Toast.LENGTH_SHORT).show();
+                }
             });
         }
         d.button("閉じる", d::dismissAnimated);
@@ -348,19 +353,33 @@ public final class SettingsActivity extends Activity {
     private void onDataInstalled(boolean isZenz) {
         if (isZenz) {
             MozkeyBridge.reloadZenz(this);
-        } else {
-            MozkeyBridge.tryBind(this);
+            runOnUiThread(() -> {
+                setBusy(true, false, null);
+                refreshDataStatus();
+                Toast.makeText(this, "Zenz モデルを導入しました", Toast.LENGTH_LONG).show();
+            });
+            return;
         }
+        // Do not hot-swap MozcJni mid-process: Gboard's SessionExecutor may already hold a stock
+        // session ID. Restarting the IME process cleanly ensures MozkeyBridge.bind() runs before
+        // SessionExecutor initializes its first session.
         runOnUiThread(() -> {
-            setBusy(isZenz, false, null);
+            setBusy(false, false, null);
             refreshDataStatus();
-            String msg = isZenz
-                ? "Zenz モデルを導入しました"
-                : (MozkeyBridge.isBound()
-                    ? "Mozkey 辞書を導入し有効化しました"
-                    : "Mozkey 辞書を導入しました（キーボードを一度閉じて開き直すと有効になります）");
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            Toast.makeText(
+                this,
+                "Mozkey 辞書を導入しました。反映のためキーボードを再起動します...",
+                Toast.LENGTH_LONG
+            ).show();
+            scheduleProcessRestart();
         });
+    }
+
+    private void scheduleProcessRestart() {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            finishAffinity();
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, 700L);
     }
 
     private void setBusy(boolean isZenz, boolean busy, String msg) {
