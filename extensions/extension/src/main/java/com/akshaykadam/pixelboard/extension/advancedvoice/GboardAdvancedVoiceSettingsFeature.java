@@ -413,7 +413,7 @@ public final class GboardAdvancedVoiceSettingsFeature
         addPackageName(packageNames, context == null ? null : context.getPackageName());
         addPackageName(packageNames, "com.google.android.inputmethod.latin");
         addPackageName(packageNames, "com.akshaykadam.pixelboard");
-        addPackageName(packageNames, "dev.mozkey.pixelboard");
+        addPackageName(packageNames, "dev.mozkey.panta.gboard");
         return packageNames;
     }
 

@@ -411,7 +411,9 @@ public final class GboardAiWritingToolsRuntime {
     static final String ALL_LANGUAGES_ALLOWLIST_VALUE = "*";
     static final String MODELESS_SMART_EDIT_REGEX_VERSION = "v3";
     static final String RENAMED_GBOARD_PACKAGE =
-            "dev.mozkey.pixelboard";
+            "dev.mozkey.panta.gboard";
+    static final String STOCK_GBOARD_PACKAGE =
+            "com.google.android.inputmethod.latin";
     static final String PROOFREAD_MODEL_CONFIG =
             "202408051448_prod_sd_config";
     static final String TEXT_STYLIZATION_MODEL_CONFIG =
@@ -765,9 +767,8 @@ public final class GboardAiWritingToolsRuntime {
             return originalResult;
         }
 
-        if ((packageName == null
-                || packageName.equals(RENAMED_GBOARD_PACKAGE)
-                || packageName.startsWith(RENAMED_GBOARD_PACKAGE))
+        // Any renamed build (Package Rename may use a custom name), not only the default one.
+        if ((packageName == null || !packageName.equals(STOCK_GBOARD_PACKAGE))
                 && GboardAiWritingToolsSettings.BACKEND_GBOARD_SERVER.equals(
                         settings.backendType)
                 && originalResult instanceof String) {
