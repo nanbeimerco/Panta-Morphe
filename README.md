@@ -86,7 +86,7 @@
 - **[Google Mozc](https://github.com/google/mozc)** — Google Inc. & Contributors
   Mozkey の基盤となるオープンソース日本語入力エンジンおよび OSS 辞書（BSD 3-Clause / NAIST / ICOT / 沖縄辞書）。
 - **[Zenz (`zenz-v3.2-small-gguf`)](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)** — **Keita Miwa** ([@Miwa-Keita](https://github.com/Miwa-Keita) / [azooKey](https://github.com/azooKey))
-  端末内ニューラルかな漢字変換モデル（Apache License 2.0）。
+  端末内ニューラルかな漢字変換モデル（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)・重み無改変で再配布）。
 - **[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp)** — Georgi Gerganov & llama.cpp Contributors
   Zenz モデルのローカル推論ランタイム（MIT License）。
 - **[Morphe](https://github.com/MorpheApp)** — Morphe Contributors

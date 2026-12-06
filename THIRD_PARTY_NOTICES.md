@@ -155,8 +155,8 @@ Public Domain Dataです。使用・変更・配布に関しては一切の制�
 - **Author / Project**: Keita Miwa (`Miwa-Keita`, azooKey)
 - **Source Repository**: https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf
 - **Original Model File**: `ggml-model-Q5_K_M.gguf` (commit `c67e03e`)
-- **License**: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
-- **Notes**: Distributed without modification to model weights except for file naming.
+- **License**: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0) — https://creativecommons.org/licenses/by-sa/4.0/
+- **Indication of Changes**: Model weights are redistributed unmodified; only the filename was changed from `ggml-model-Q5_K_M.gguf` to `zenz-v3.2-small-Q5_K_M.gguf` for release clarity. Any derivative or modified model must also be distributed under CC BY-SA 4.0.
 - **Privacy Note**: Zenz conversion correction runs entirely on-device via `libzenz.so`; user input is not sent to external servers by this feature.
 
 ---
