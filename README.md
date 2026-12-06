@@ -22,13 +22,18 @@
 
 ## 導入手順（Morphe Manager）
 
-### 1. パッチの適用
+### 1. 公式 Gboard 単体 APK の準備（APKMirror）
+1. **[APKMirror — Gboard 18.6.3.1002251336-release](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-6-3-1002251336-release/)** を開きます。
+2. **`arm64-v8a` 向けの単体 `.apk` ファイル**（`APK` 表記のもの）をダウンロードします。
+   - **重要**: `BUNDLE`（`.apkm`）ではなく、必ず **単体 `.apk`** を選んでください（`.apkm` や端末にインストール済みの Split APK を使うと、Morphe Manager 側の結合処理でエラーになる場合があります）。
+
+### 2. Morphe Manager でパッチ適用
 1. **Morphe Manager** を開き、カスタムパッチソース（Custom Source）に以下を登録します：
    ```text
    https://raw.githubusercontent.com/nanbeimerco/Panta-Morphe/main/patches-bundle.json
    ```
    （または [GitHub Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/latest) から `Panta-Morphe.mpp` を直接読み込みます）
-2. 対象となる公式 Gboard APK（推奨: `18.6.3.1002251336-release-arm64-v8a`）を選択します。
+2. 「ストレージから選択」で、手順 1 で APKMirror からダウンロードした **Gboard `18.6.3.1002251336-release-arm64-v8a` の単体 `.apk`** を選択します。
 3. 適用したいパッチを選択します（既定で全 7 パッチ ON）：
    - `Advanced Voice Typing`
    - `AI Writing Tools`
@@ -39,7 +44,7 @@
    - `Panta Branding`
 4. パッチ適用を実行し、生成された APK を端末にインストールします。
 
-### 2. 初回セットアップ（辞書・Zenz モデルの導入）
+### 3. 初回セットアップ（辞書・Zenz モデルの導入）
 1. 端末の「設定」→「キーボード」で **Panta** を有効化します。
 2. Panta の設定画面 → **「Mozkey 設定」** を開きます。
 3. 最上部の **「データ管理（辞書・AI モデル）」** から以下を導入します：
