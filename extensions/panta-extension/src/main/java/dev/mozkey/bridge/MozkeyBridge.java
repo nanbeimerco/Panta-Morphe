@@ -69,6 +69,7 @@ public final class MozkeyBridge {
         loadMozkeyNativeLib(context, dir);
         File profile = new File(context.getFilesDir(), "mozkey_profile");
         if (!profile.isDirectory()) profile.mkdirs();
+        linkGboardUserDictionary(context, profile);
         if (TRACE) traceDir = context.getExternalFilesDir(null);
         Class<?> target = Class.forName(MOZC_JNI, false, MozkeyBridge.class.getClassLoader());
         bound = nativeBind(target, data.getAbsolutePath(), profile.getAbsolutePath());
@@ -76,6 +77,41 @@ public final class MozkeyBridge {
         if (bound) {
             Settings.attach(context);
             prepareZenz(context, dir);
+        }
+    }
+
+    /**
+     * Symlinks {@code mozkey_profile/user_dictionary.db} to Gboard's own
+     * {@code <dataDir>/.mozc/user_dictionary.db} so Personal Dictionary edits saved by Gboard
+     * (and followed by MozcJni RELOAD) reach Mozkey immediately without mixing other profile files.
+     */
+    private static void linkGboardUserDictionary(Context context, File profileDir) {
+        try {
+            String dataDir = context.getApplicationInfo().dataDir;
+            if (dataDir == null || dataDir.isEmpty()) return;
+            File mozcDir = new File(dataDir, ".mozc");
+            if (!mozcDir.isDirectory()) mozcDir.mkdirs();
+            File gboardDict = new File(mozcDir, "user_dictionary.db");
+            File mozkeyDict = new File(profileDir, "user_dictionary.db");
+            try {
+                String existing = android.system.Os.readlink(mozkeyDict.getAbsolutePath());
+                if (gboardDict.getAbsolutePath().equals(existing)) {
+                    return;
+                }
+                mozkeyDict.delete();
+            } catch (Throwable notSymlink) {
+                if (mozkeyDict.exists()) {
+                    if (!gboardDict.exists() && mozkeyDict.length() > 0) {
+                        mozkeyDict.renameTo(gboardDict);
+                    } else {
+                        mozkeyDict.delete();
+                    }
+                }
+            }
+            android.system.Os.symlink(gboardDict.getAbsolutePath(), mozkeyDict.getAbsolutePath());
+            Log.i(TAG, "linked user_dictionary.db -> " + gboardDict.getAbsolutePath());
+        } catch (Throwable t) {
+            Log.w(TAG, "could not link Gboard user_dictionary.db", t);
         }
     }
 

@@ -59,6 +59,7 @@ public final class SegmentStrip {
     // over it (lowered), and picking a segment raises the strip off it with a spring. The
     // app's insets never change, so the app does not jump. Later a setting (this preference).
     private static boolean hideCandidates = true;
+    private static boolean autoShowUserDict = true;
     private static final Object CALLBACK_TOKEN = new Object();
     private static int headerHeight;   // Gboard's candidate row (0: not found)
     private static boolean bandOn, bandBelow;
@@ -474,6 +475,7 @@ public final class SegmentStrip {
     /** Reads the strip's settings (see {@link Settings}). */
     private static void loadSettings(Context ctx) {
         hideCandidates = Settings.bool(ctx, Settings.STRIP_HIDE_CANDIDATES, true);
+        autoShowUserDict = Settings.bool(ctx, Settings.STRIP_AUTO_SHOW_USER_DICT, true);
         maxLines = Math.max(1, Math.min(4, Settings.integer(ctx, Settings.STRIP_MAX_LINES, 1)));
     }
 
@@ -604,7 +606,8 @@ public final class SegmentStrip {
         for (int i = 0; i < segments.size(); i++) if ("1".equals(segments.get(i)[2])) focusedNow = i;
         boolean flash = focusedNow >= 0 && focusedNow != lastFocused;
         lastFocused = focusedNow;
-        setRaised(focusedNow >= 0);
+        boolean userDictHit = autoShowUserDict && UserDictTracker.matches(ctx, segments);
+        setRaised(focusedNow >= 0 || userDictHit);
         applyRaise();
         for (int i = 0; i < segments.size(); i++) {
             final int idx = i;

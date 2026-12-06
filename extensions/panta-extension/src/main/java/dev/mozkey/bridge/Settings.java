@@ -16,6 +16,7 @@ import java.util.Map;
 final class Settings {
     static final String PREFS = "mozkey_settings";
     static final String STRIP_HIDE_CANDIDATES = "strip.hide_candidates_until_focus";
+    static final String STRIP_AUTO_SHOW_USER_DICT = "strip.auto_show_user_dict";
     static final String STRIP_MAX_LINES = "strip.max_lines";
 
     enum Kind { BOOL, CHOICE, FLAGS }
@@ -82,6 +83,9 @@ final class Settings {
         Section strip = section("上段（文節の欄）");
         bool(strip, STRIP_HIDE_CANDIDATES, "文節を選ぶまで下の候補欄を隠す",
             "オフにすると、下の候補欄を常に表示します", true);
+        bool(strip, STRIP_AUTO_SHOW_USER_DICT, "短縮よみ・単語リスト一致時に候補欄を自動表示",
+            "登録した短縮よみや単語リストに一致したときだけ下の候補欄をせり上げます", true)
+            .dependsOn = STRIP_HIDE_CANDIDATES;
         choice(strip, STRIP_MAX_LINES, "上段の最大行数", "1",
             a("1", "2", "3", "4"), a("1行", "2行まで", "3行まで", "4行まで"));
 

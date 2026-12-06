@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
-  "created_at": "2026-12-06T18:52:00",
-  "description": "### Panta-Morphe (v1.0.3)\n\n* **Fix Japanese Input After First-Time `mozc.data` Install**: Automatically restart the keyboard process cleanly after importing/downloading `mozc.data` so `MozkeyBridge.bind()` initializes before Gboard's `SessionExecutor` creates its session (fixes Romaji/12-key outputting raw ASCII right after download).\n* **Require Standalone `.apk` & Guide to APKMirror**: Set `ApkFileType.APK_REQUIRED` and include the APKMirror link for Gboard `18.6.3.1002251336-release` directly in Morphe compatibility metadata.\n\n* **Recommended Base APK (APKMirror)**: https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-6-3-1002251336-release/",
+  "version": "1.0.4",
+  "created_at": "2026-12-06T20:06:00",
+  "description": "### Panta-Morphe (v1.0.4)\n\n* **Fix Personal Dictionary Sync**: Symlink `mozkey_profile/user_dictionary.db` to Gboard's `<dataDir>/.mozc/user_dictionary.db` so words and shortcuts registered in Gboard's Personal Dictionary sync to Mozkey immediately.\n* **Auto-Raise Candidate Bar on Shortcut / User Dictionary Hit**: When \"Hide candidates until segment focus\" is enabled, automatically reveal Gboard's candidate row with a spring animation whenever the typed reading matches a registered shortcut (`短縮よみ` / `サジェストのみ`) or unconverted user dictionary entry (configurable in Mozkey Settings).\n\n* **Recommended Base APK (APKMirror)**: https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-6-3-1002251336-release/",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
