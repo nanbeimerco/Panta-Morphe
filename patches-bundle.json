@@ -1,7 +1,7 @@
 {
-  "version": "1.0.1",
-  "created_at": "2026-12-06T18:10:00",
-  "description": "### Panta-Morphe (v1.0.1)\n\n* **Fix Morphe Manager Patch Detection**: Ensure `classes.dex` is always packaged into `Panta-Morphe.mpp` by running `:patches:buildAndroid` after `:patches:test` / `:patches:generatePatchesList` with CI verification.\n* **Stable Data Asset URLs**: Pin in-app `mozc.data` and `zenz.gguf` download URLs to release tag `v1.0.0` so patch-only releases work without re-uploading 93 MB of model/dictionary assets.\n\nIncludes all PixelBoard patches + Mozkey Japanese Engine + Panta Science Theme + Panta Branding (`dev.mozkey.panta.gboard`).",
+  "version": "1.0.2",
+  "created_at": "2026-12-06T18:32:00",
+  "description": "### Panta-Morphe (v1.0.2)\n\n* **Fix Morphe Manager Suggested Version**: Mark Gboard `18.6.10` as experimental so Morphe Manager suggests the stable `18.6.3.1002251336-release-arm64-v8a` single APK by default.\n* **Fix Package Rename on Gboard `18.6.10` in Morphe Manager**: Allow `Package Rename` to succeed on `18.6.10` without requiring manual `signing_certificate_sha256` input (while still supporting explicit SHA-256 pinning when provided).\n\nIncludes all PixelBoard patches + Mozkey Japanese Engine + Panta Science Theme + Panta Branding (`dev.mozkey.panta.gboard`).",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }

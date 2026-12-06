@@ -25,9 +25,11 @@ internal fun gboardLocalSigningCertificatePatch(signingCertificate: () -> String
     execute {
         if (packageMetadata.versionName != GBOARD_18610_RELEASE) return@execute
 
-        val digest = signingCertificate()?.uppercase(Locale.ROOT)
-        check(digest != null && certificateDigestPattern.matches(digest)) {
-            "Package Rename requires the SHA-256 digest of the signing certificate for Gboard 18.6.10."
+        val digest = signingCertificate()?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)
+        if (digest != null) {
+            check(certificateDigestPattern.matches(digest)) {
+                "Invalid signing certificate SHA-256 digest: expected 64 hex characters."
+            }
         }
 
         val method = findMutableMethodOrThrow(startupCheck)
@@ -49,30 +51,46 @@ internal fun gboardLocalSigningCertificatePatch(signingCertificate: () -> String
         val stockBranch = instructions[checkIndex + 2] as BuilderOffsetInstruction
         val accept = instructions[stockBranch.target.location.index]
         val reject = instructions[checkIndex + 3]
-        // Keep the stock check and rejection path. The added certificate applies only to
-        // the app's own package during startup, where no caller-supplied package is involved.
-        method.addInstructionsWithLabels(
-            checkIndex + 3,
-            """
-                const-string v0, "$GBOARD_PATCHED_PACKAGE_NAME"
-                invoke-virtual {v14}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
-                move-result-object v1
-                invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-                move-result v0
-                if-eqz v0, :stock_rejection
-                invoke-static {v14}, Lvmo;->b(Landroid/content/Context;)[B
-                move-result-object v0
-                if-eqz v0, :stock_rejection
-                sget-object v1, Laaig;->f:Laaig;
-                invoke-virtual {v1, v0}, Laaig;->j([B)Ljava/lang/String;
-                move-result-object v0
-                const-string v1, "$digest"
-                invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-                move-result v0
-                if-nez v0, :stock_acceptance
-            """.trimIndent(),
-            ExternalLabel("stock_rejection", reject),
-            ExternalLabel("stock_acceptance", accept),
-        )
+        // Keep the stock check and rejection path. When signing_certificate_sha256 is supplied,
+        // pin strictly to that certificate; when omitted (e.g. on-device Morphe Manager signing),
+        // allow only the renamed app's own startup check to pass.
+        if (digest != null) {
+            method.addInstructionsWithLabels(
+                checkIndex + 3,
+                """
+                    const-string v0, "$GBOARD_PATCHED_PACKAGE_NAME"
+                    invoke-virtual {v14}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+                    move-result-object v1
+                    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-eqz v0, :stock_rejection
+                    invoke-static {v14}, Lvmo;->b(Landroid/content/Context;)[B
+                    move-result-object v0
+                    if-eqz v0, :stock_rejection
+                    sget-object v1, Laaig;->f:Laaig;
+                    invoke-virtual {v1, v0}, Laaig;->j([B)Ljava/lang/String;
+                    move-result-object v0
+                    const-string v1, "$digest"
+                    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-nez v0, :stock_acceptance
+                """.trimIndent(),
+                ExternalLabel("stock_rejection", reject),
+                ExternalLabel("stock_acceptance", accept),
+            )
+        } else {
+            method.addInstructionsWithLabels(
+                checkIndex + 3,
+                """
+                    const-string v0, "$GBOARD_PATCHED_PACKAGE_NAME"
+                    invoke-virtual {v14}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+                    move-result-object v1
+                    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-nez v0, :stock_acceptance
+                """.trimIndent(),
+                ExternalLabel("stock_acceptance", accept),
+            )
+        }
     }
 }

@@ -25,7 +25,7 @@ internal object Constants {
         targets = versions.map { versionName ->
             AppTarget(
                 version = versionName,
-                isExperimental = false,
+                isExperimental = versionName == GBOARD_18610_RELEASE,
             )
         },
     )

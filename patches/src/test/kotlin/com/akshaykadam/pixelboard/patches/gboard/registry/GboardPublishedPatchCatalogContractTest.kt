@@ -58,7 +58,6 @@ class GboardPublishedPatchCatalogContractTest {
                 "18.4.1.985164140-release-arm64-v8a",
                 "18.5.3.993608717-release-arm64-v8a",
                 "18.6.3.1002251336-release-arm64-v8a",
-                "18.6.10.1002251336-release-arm64-v8a",
             ),
             aiWriting.getAsJsonObject("compatiblePackages")
                 .getAsJsonArray("com.google.android.inputmethod.latin")
@@ -78,7 +77,7 @@ class GboardPublishedPatchCatalogContractTest {
             }.toSet(),
         )
         assertEquals(
-            GboardTargetAdmission.versionNames.toSet(),
+            GboardTargetAdmission.versionNames.filterNot { it == "18.6.10.1002251336-release-arm64-v8a" }.toSet(),
             patches.flatMap { patch ->
                 patch.getAsJsonObject("compatiblePackages")
                     .getAsJsonArray(GboardTargetAdmission.packageName)

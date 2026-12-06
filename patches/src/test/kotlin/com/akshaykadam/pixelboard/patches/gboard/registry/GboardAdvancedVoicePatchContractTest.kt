@@ -35,7 +35,6 @@ class GboardAdvancedVoicePatchContractTest {
                 GBOARD_VERSION_1841_RELEASE,
                 GBOARD_VERSION_1853_RELEASE,
                 GBOARD_VERSION_1863_RELEASE,
-                GBOARD_VERSION_18610_RELEASE,
             ),
             compatiblePackages.getAsJsonArray(GBOARD_PACKAGE).map { it.asString },
         )

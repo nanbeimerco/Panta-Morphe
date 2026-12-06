@@ -57,7 +57,10 @@ class GboardPackageRenamePatchContractTest {
             ),
             compatibilities.single().targets.map { target -> target.version },
         )
-        assertTrue(compatibilities.single().targets.none { target -> target.isExperimental })
+        assertEquals(
+            setOf(TARGET_VERSION_18610_RELEASE),
+            compatibilities.single().targets.filter { target -> target.isExperimental }.map { target -> target.version }.toSet(),
+        )
     }
 
     @Test
@@ -96,7 +99,6 @@ class GboardPackageRenamePatchContractTest {
                 TARGET_VERSION_1841_RELEASE,
                 TARGET_VERSION_1853_RELEASE,
                 TARGET_VERSION_1863_RELEASE,
-                TARGET_VERSION_18610_RELEASE,
             ),
             packages.getAsJsonArray(GBOARD_PACKAGE_NAME).map { it.asString },
         )
