@@ -18,6 +18,8 @@ final class Settings {
     static final String STRIP_HIDE_CANDIDATES = "strip.hide_candidates_until_focus";
     static final String STRIP_AUTO_SHOW_USER_DICT = "strip.auto_show_user_dict";
     static final String STRIP_MAX_LINES = "strip.max_lines";
+    /** Not a Mozc config field: the bridge reads it (mozcjni.cc, BracketCursorOn). */
+    static final String BRACKET_CURSOR = "bridge.bracket_cursor";
 
     enum Kind { BOOL, CHOICE, FLAGS }
 
@@ -105,6 +107,8 @@ final class Settings {
         bool(conv, "use_auto_conversion", "句読点などで自動変換", null, false);
         flags(conv, "auto_conversion_key", "自動変換する文字", null, "13",
             a("1", "2", "4", "8"), a("。", "、", "？", "！")).dependsOn = "use_auto_conversion";
+        bool(conv, BRACKET_CURSOR, "括弧の中にカーソルを置く",
+            "（）や【】に変換したとき、カーソルを括弧の間に移します", true);
         bool(conv, "use_direct_commit", "句読点などで直接確定", null, false);
         flags(conv, "direct_commit_key", "直接確定する文字", null, "0",
             a("1", "2", "4", "8", "16", "32", "64", "128", "256"),

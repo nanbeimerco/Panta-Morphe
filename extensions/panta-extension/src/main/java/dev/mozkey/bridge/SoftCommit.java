@@ -223,7 +223,10 @@ public final class SoftCommit extends InputConnectionWrapper {
                 SegmentStrip.onSentenceClosed();
                 // An arrow key at the sentence's edge: step out of it, as in any text.
                 int edge = MozkeyBridge.takeEdgeMove();
-                if (edge < 0 && sentenceStart > 0) {
+                if (edge == 0 && !enter && isBracketPair(text) && bracketCursorOn()) {
+                    // A bare （） picked from the suggestions: type inside it.
+                    super.setSelection(selStart - 1, selStart - 1);
+                } else if (edge < 0 && sentenceStart > 0) {
                     super.setSelection(sentenceStart - 1, sentenceStart - 1);
                 } else if (edge > 0) {
                     CharSequence after = super.getTextAfterCursor(1, 0);
@@ -330,6 +333,22 @@ public final class SoftCommit extends InputConnectionWrapper {
             synthetic = false;
         }
         return true;
+    }
+
+    private static final String BRACKET_PAIRS = "（）()「」『』【】［］[]〔〕｛｝{}〈〉《》〘〙〖〗＜＞<>“”‘’";
+
+    /** [t] is exactly an opening and a closing bracket (mozcjni.cc IsBracketPair). */
+    private static boolean isBracketPair(CharSequence t) {
+        if (t == null || t.length() != 2) return false;
+        for (int i = 0; i + 1 < BRACKET_PAIRS.length(); i += 2) {
+            if (t.charAt(0) == BRACKET_PAIRS.charAt(i) && t.charAt(1) == BRACKET_PAIRS.charAt(i + 1)) return true;
+        }
+        return false;
+    }
+
+    private static boolean bracketCursorOn() {
+        android.inputmethodservice.InputMethodService ims = SegmentStrip.service();
+        return ims == null || Settings.bool(ims, Settings.BRACKET_CURSOR, true);
     }
 
     /** Lets the editor handle Enter: a new line, or its action (search, send...) when single-line. */

@@ -103,13 +103,16 @@ class PantaPatchesTest {
 
         val arrays = arraysDoc.getElementsByTagName("string-array")
         val listItems = (arrays.item(0) as org.w3c.dom.Element).getElementsByTagName("item")
-        assertEquals(3, listItems.length)
+        assertEquals(2 + 5, listItems.length)
         assertEquals("@string/mozkey_theme_spec", listItems.item(2).textContent)
+        assertEquals("@string/mozkey_theme_spec_ink", listItems.item(6).textContent)
 
         val pairItems = (arrays.item(1) as org.w3c.dom.Element).getElementsByTagName("item")
-        assertEquals(6, pairItems.length)
+        assertEquals(4 + 2 * 5, pairItems.length)
         assertEquals("@string/mozkey_theme_spec", pairItems.item(4).textContent)
         assertEquals("@string/mozkey_theme_title", pairItems.item(5).textContent)
+        assertEquals("@string/mozkey_theme_spec_light", pairItems.item(6).textContent)
+        assertEquals("@string/mozkey_theme_title_light", pairItems.item(7).textContent)
     }
 
     @Test

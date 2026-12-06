@@ -2,6 +2,8 @@ package dev.mozkey.bridge;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.graphics.drawable.GradientDrawable;
@@ -53,7 +55,13 @@ public final class SegmentStrip {
     private static TextView kanaButton;
     private static boolean tempAscii;
     private static int stripHeight;
+    private static int chipHeight;     // one line: fits Gboard's header row, so no gap above it
     private static InputMethodService service;
+    /** Keyboard top in Gboard's view, from the last insets (-1: not known yet). */
+    private static int keyboardTopInView = -1;
+    /** Keyboard colors read off Gboard's view: {background, key}; null until read. */
+    private static int[] keyboardColors;
+    private static final Object SAMPLE_TOKEN = new Object();
 
     // Gboard's candidate row is shown only while a segment is picked: otherwise the strip lies
     // over it (lowered), and picking a segment raises the strip off it with a spring. The
@@ -62,6 +70,8 @@ public final class SegmentStrip {
     private static boolean autoShowUserDict = true;
     private static final Object CALLBACK_TOKEN = new Object();
     private static int headerHeight;   // Gboard's candidate row (0: not found)
+    /** Height of the row the lowered strip lies on: the candidate row (not an emoji row over it). */
+    private static int coverHeight;
     private static boolean bandOn, bandBelow;
     private static int lowTop = -1;    // strip top in the wrapper, lowered / raised
     private static int highTop = -1;
@@ -98,6 +108,7 @@ public final class SegmentStrip {
             ViewParent parent = gboardView.getParent();
             if (wrapper != null && parent == wrapper) return wrapper;
             if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(gboardView);
+            keyboardColors = null;  // a new view: maybe a new theme
             build(gboardView.getContext());
             ViewGroup.LayoutParams lp = gboardView.getLayoutParams();
             wrapper.addView(gboardView, lp != null ? new FrameLayout.LayoutParams(lp)
@@ -120,9 +131,15 @@ public final class SegmentStrip {
             wrapper.getLocationInWindow(loc);
             int keyboardTop = insets.contentTopInsets;
             int header = hideCandidates ? findHeaderHeight(keyboardTop) : 0;
+            if (keyboardTop - loc[1] != keyboardTopInView) {
+                keyboardTopInView = keyboardTop - loc[1];
+                scheduleSample(0);
+            }
             if (header != headerHeight) {
                 headerHeight = header;
                 MozkeyBridge.trace("strip header=" + header + " stripHeight=" + stripHeight);
+                main.post(SegmentStrip::render);  // the strip's height follows the header row
+                scheduleSample(0);
             }
             // Raised: above Gboard's header row (as before). Lowered: over the header row.
             int high = keyboardTop - stripHeight;
@@ -195,6 +212,10 @@ public final class SegmentStrip {
         }
         int result = bodyTop != Integer.MAX_VALUE && bodyTop > best ? bodyTop : best;
         if (result != headerHeight) MozkeyBridge.trace("strip views" + why + " body=" + bodyTop + " row=" + best);
+        // Two rows over the keys (Gboard's emoji row over the candidates): the strip lies on
+        // the candidate row only, and the emoji row stays in view (Gboard's setting).
+        boolean twoRows = bodyTop != Integer.MAX_VALUE && bodyTop - best >= min && bodyTop - best <= max;
+        coverHeight = twoRows ? bodyTop - best : result;
         return result;
     }
 
@@ -204,7 +225,9 @@ public final class SegmentStrip {
         boolean show = tempAscii || !segments.isEmpty() || !hideCandidates || headerHeight == 0;
         strip.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
         if (band != null) {
-            boolean b = bandOn && (!bandBelow || (show && !raised));
+            // Only a gap above the header row needs filling; below the keyboard's top is
+            // Gboard's own emoji row, which stays visible.
+            boolean b = bandOn && !bandBelow;
             band.setVisibility(b ? View.VISIBLE : View.GONE);
         }
     }
@@ -261,6 +284,7 @@ public final class SegmentStrip {
 
     /** The sentence was committed or abandoned (any thread). */
     static void onSentenceClosed() {
+        scheduleSample(400);  // between sentences: catches a theme change for the next one
         main.post(() -> {
             generation++;
             segments.clear();
@@ -438,8 +462,169 @@ public final class SegmentStrip {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.getResources().getDisplayMetrics()));
     }
 
+    // ------------------------------------------------------------------ colors
+
+    /** Reads the keyboard's colors again after [delayMs], off the typing path. */
+    private static void scheduleSample(long delayMs) {
+        main.removeCallbacksAndMessages(SAMPLE_TOKEN);
+        main.postAtTime(() -> {
+            int[] c = sampleKeyboard();
+            if (c == null) return;
+            boolean changed = keyboardColors == null || c[0] != keyboardColors[0] || c[1] != keyboardColors[1];
+            keyboardColors = c;
+            if (changed) {
+                MozkeyBridge.trace(String.format("strip colors bg=%08x key=%08x", c[0], c[1]));
+                render();
+            }
+        }, SAMPLE_TOKEN, SystemClock.uptimeMillis() + delayMs);
+    }
+
+    /**
+     * The keyboard's colors, read off a quarter-size drawing of Gboard's view: the background
+     * is the commonest color of the header row (the strip lies over it), the key color the
+     * commonest other color below it. Works for any theme, Material You and pictures included.
+     */
+    private static int[] sampleKeyboard() {
+        View v = gboardView;
+        if (v == null || keyboardTopInView < 0 || !v.isAttachedToWindow()) return null;
+        int w = v.getWidth(), h = v.getHeight();
+        if (w <= 0 || h <= keyboardTopInView) return null;
+        final float s = 0.25f;
+        int bw = Math.max(1, Math.round(w * s)), bh = Math.max(1, Math.round(h * s));
+        Bitmap b = null;
+        try {
+            b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            c.scale(s, s);
+            v.draw(c);
+            Context ctx = v.getContext();
+            int top = Math.round(keyboardTopInView * s);
+            int header = Math.round((headerHeight > 0 ? Math.min(headerHeight, dp(ctx, 72)) : dp(ctx, 44)) * s);
+            int bg = commonest(b, top + 1, Math.min(bh, top + header - 1), 0, false);
+            if (bg == 0) return null;
+            int key = commonest(b, Math.min(bh, top + header + 1), bh, bg, true);
+            return new int[] {bg, key};
+        } catch (Throwable t) {
+            Log.w(TAG, "keyboard colors", t);
+            return null;
+        } finally {
+            if (b != null) b.recycle();
+        }
+    }
+
+    /** The commonest opaque color in rows [y0, y1); [exclude]: skip colors close to [other]. */
+    private static int commonest(Bitmap b, int y0, int y1, int other, boolean exclude) {
+        java.util.HashMap<Integer, int[]> count = new java.util.HashMap<>();
+        int best = 0, bestN = 0;
+        for (int y = Math.max(0, y0); y < y1; y++) {
+            for (int x = 0; x < b.getWidth(); x += 2) {
+                int p = b.getPixel(x, y);
+                if ((p >>> 24) < 0xF0) continue;
+                if (exclude && distance(p, other) < 20) continue;
+                int[] n = count.computeIfAbsent(p & 0xFFF8F8F8, k -> new int[1]);
+                if (++n[0] > bestN) {
+                    bestN = n[0];
+                    best = p | 0xFF000000;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int distance(int a, int b) {
+        return Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF)) + Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF))
+            + Math.abs((a & 0xFF) - (b & 0xFF));
+    }
+
+    private static double luminance(int c) {
+        return (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255.0;
+    }
+
+    /** [a] moved toward [b] by [t] (0..1). */
+    private static int mix(int a, int b, float t) {
+        int r = Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);
+        int g = Math.round(((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t);
+        int bl = Math.round((a & 0xFF) * (1 - t) + (b & 0xFF) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
+
+    /** The Science themes' own accents (background, key -> accent), as designed. */
+    private static final int[][] THEME_ACCENTS = {
+        {0xFF1C3177, 0xFF2E4488, 0xFFF7BB25},  // Science
+        {0xFFF2F4F9, 0xFFFFFFFF, 0xFF1C3177},  // Science Light
+        {0xFFFFFFFF, 0xFFE9EDF6, 0xFFF2A900},  // Science Paper
+        {0xFF0D1838, 0xFF1B2A57, 0xFF7F96C2},  // Science Midnight
+        {0xFF070B18, 0xFF151D36, 0xFFF7BB25},  // Science Ink
+    };
+
+    /** The strip's colors: {background, chip, text, unsure chip, unsure text, accent}. */
+    private static int[] palette(Context ctx) {
+        int[] k = keyboardColors;
+        if (k == null) {  // not read yet: neutral colors for the system theme
+            return dark(ctx)
+                ? new int[] {0xFF1B1C21, 0xFF2D2F36, 0xFFE3E3E8, 0xFF5C4718, 0xFFFFD98A, 0xFFA8C7FA}
+                : new int[] {0xFFEEF0F4, 0xFFFFFFFF, 0xFF1F1F23, 0xFFFFE3A3, 0xFF5A4100, 0xFF0B57D0};
+        }
+        int bg = k[0];
+        boolean dk = luminance(bg) < 0.5;
+        // Keys the same as the background (borderless themes): chips a step off it.
+        int chip = k[1] != 0 && distance(k[1], bg) >= 12 ? k[1] : mix(bg, dk ? 0xFFFFFFFF : 0xFF000000, dk ? 0.10f : 0.06f);
+        int text = dk ? mix(0xFFFFFFFF, bg, 0.06f) : mix(0xFF000000, bg, 0.12f);
+        int accent = 0;
+        for (int[] t : THEME_ACCENTS) {
+            if (distance(t[0], bg) < 12 && distance(t[1], chip) < 12) accent = t[2];
+        }
+        if (accent == 0) {
+            float[] hsl = new float[3];
+            rgbToHsl(bg, hsl);
+            accent = hsl[1] >= 0.12f
+                ? hslToColor(hsl[0], dk ? 0.70f : 0.75f, dk ? 0.78f : 0.38f)
+                : (dk ? 0xFFA8C7FA : 0xFF0B57D0);
+        }
+        int lowBg = dk ? mix(chip, 0xFFF7BB25, 0.32f) : mix(chip, 0xFFFFC94D, 0.45f);
+        int lowText = dk ? 0xFFFFDC8F : 0xFF5A4100;
+        return new int[] {bg, chip, text, lowBg, lowText, accent};
+    }
+
+    private static void rgbToHsl(int c, float[] out) {
+        float r = ((c >> 16) & 0xFF) / 255f, g = ((c >> 8) & 0xFF) / 255f, b = (c & 0xFF) / 255f;
+        float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), d = max - min;
+        float l = (max + min) / 2f, h, s;
+        if (d == 0) {
+            h = s = 0f;
+        } else {
+            if (max == r) h = ((g - b) / d) % 6f;
+            else if (max == g) h = (b - r) / d + 2f;
+            else h = (r - g) / d + 4f;
+            s = d / (1f - Math.abs(2f * l - 1f));
+        }
+        h = (h * 60f) % 360f;
+        if (h < 0) h += 360f;
+        out[0] = h;
+        out[1] = Math.max(0f, Math.min(1f, s));
+        out[2] = l;
+    }
+
+    private static int hslToColor(float h, float s, float l) {
+        float c = (1f - Math.abs(2 * l - 1f)) * s, m = l - 0.5f * c, x = c * (1f - Math.abs((h / 60f % 2f) - 1f));
+        int hi = (int) h / 60;
+        float r, g, b;
+        switch (hi) {
+            case 0: r = c; g = x; b = 0; break;
+            case 1: r = x; g = c; b = 0; break;
+            case 2: r = 0; g = c; b = x; break;
+            case 3: r = 0; g = x; b = c; break;
+            case 4: r = x; g = 0; b = c; break;
+            default: r = c; g = 0; b = x; break;
+        }
+        return 0xFF000000 | (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    }
+
+    // ------------------------------------------------------------------ build
+
     private static void build(Context ctx) {
         stripHeight = dp(ctx, 56);  // room for ruby above the segments
+        chipHeight = dp(ctx, 48);
         loadSettings(ctx);
         raised = !hideCandidates;
         raise = raised ? 1f : 0f;
@@ -456,11 +641,15 @@ public final class SegmentStrip {
         segScroll.setHorizontalScrollBarEnabled(false);
         segRow = new LinearLayout(ctx);
         segRow.setGravity(Gravity.CENTER_VERTICAL);
-        segScroll.addView(segRow);
+        // As tall as the strip, so the chips sit in its middle (equal space above and below).
+        segScroll.addView(segRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
         strip.addView(segScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         flowScroll = new android.widget.ScrollView(ctx);
         flowScroll.setVerticalScrollBarEnabled(false);
         flow = new FlowRow(ctx, dp(ctx, 4));
+        flowScroll.setPadding(0, dp(ctx, 4), 0, dp(ctx, 4));
+        flowScroll.setClipToPadding(false);
         flowScroll.addView(flow);
         strip.addView(flowScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         kanaButton = new TextView(ctx);
@@ -500,7 +689,8 @@ public final class SegmentStrip {
             int avail = wrapper.getWidth() - strip.getPaddingLeft() - strip.getPaddingRight() - dp(ctx, 48 + 6);
             want = Math.min(maxLines, flow.countLines(avail));
         }
-        int height = dp(ctx, 8) + want * dp(ctx, 48) + (want - 1) * dp(ctx, 4);
+        int margin = maxLines == 1 && chipHeight < dp(ctx, 48) ? dp(ctx, 4) : dp(ctx, 8);
+        int height = margin + want * chipHeight + (want - 1) * dp(ctx, 4);
         if (want != lines || height != stripHeight) {
             lines = want;
             stripHeight = height;
@@ -587,13 +777,16 @@ public final class SegmentStrip {
     private static void render() {
         if (strip == null) return;
         Context ctx = strip.getContext();
-        boolean dk = dark(ctx);
-        int bg = dk ? 0xFF1B1C21 : 0xFFEEF0F4;
-        int chip = dk ? 0xFF2D2F36 : 0xFFFFFFFF;
-        int text = dk ? 0xFFE3E3E8 : 0xFF1F1F23;
-        int lowBg = dk ? 0xFF5C4718 : 0xFFFFE3A3;
-        int lowText = dk ? 0xFFFFD98A : 0xFF5A4100;
-        int accent = dk ? 0xFFA8C7FA : 0xFF0B57D0;
+        if (keyboardColors == null && !segments.isEmpty()) scheduleSample(0);
+        int[] pal = palette(ctx);
+        int bg = pal[0], chip = pal[1], text = pal[2], lowBg = pal[3], lowText = pal[4], accent = pal[5];
+        // One line fits Gboard's header row, 2-4dp above and below: the strip then covers it
+        // exactly and leaves no band above the keyboard. 40dp keeps reading and word unclipped.
+        int chipH = dp(ctx, 48);
+        if (maxLines == 1 && hideCandidates && coverHeight > 0 && coverHeight <= dp(ctx, 72)) {
+            chipH = Math.max(dp(ctx, 40), Math.min(dp(ctx, 48), coverHeight - dp(ctx, 4)));
+        }
+        chipHeight = chipH;
         strip.setBackgroundColor(bg);
         if (band != null) band.setBackgroundColor(bg);
         segRow.removeAllViews();
@@ -787,14 +980,14 @@ public final class SegmentStrip {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.BOTTOM);
         int h = dp(ctx, 10);
-        row.setPadding(h, 0, h, dp(ctx, 4));
+        row.setPadding(h, 0, h, chipHeight < dp(ctx, 48) ? dp(ctx, 3) : dp(ctx, 4));
         for (String[] part : rubyParts(value, reading)) row.addView(rubyColumn(ctx, part[0], part[1], fg));
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
         d.setCornerRadius(dp(ctx, 10));
         if (stroke != 0) d.setStroke(dp(ctx, 2), stroke);
         row.setBackground(d);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 48));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, chipHeight);
         lp.setMarginEnd(dp(ctx, 4));
         row.setLayoutParams(lp);
         return row;
@@ -804,20 +997,28 @@ public final class SegmentStrip {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Both rows have fixed heights, so a column without ruby (its row empty) puts its
+        // text on the same line as one with ruby: the fonts' own line heights differ.
         TextView r = new TextView(ctx);
-        r.setText(ruby.isEmpty() ? " " : ruby);
+        r.setText(ruby);
         r.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         r.setTextColor((fg & 0x00FFFFFF) | 0xB0000000);
         r.setSingleLine(true);
         r.setIncludeFontPadding(false);
+        r.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         TextView b = new TextView(ctx);
         b.setText(base);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         b.setTextColor(fg);
         b.setSingleLine(true);
         b.setIncludeFontPadding(false);
-        col.addView(r);
-        col.addView(b);
+        b.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            r.setFallbackLineSpacing(false);
+            b.setFallbackLineSpacing(false);
+        }
+        col.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 13)));
+        col.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 22)));
         return col;
     }
 

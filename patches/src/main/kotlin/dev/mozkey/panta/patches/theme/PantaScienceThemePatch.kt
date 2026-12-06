@@ -9,58 +9,137 @@ import java.nio.charset.StandardCharsets
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
-private const val BASE_THEME = "blue"
-private const val NEW_THEME = "science"
-private const val THEME_SPEC_STRING_NAME = "mozkey_theme_spec"
-private const val THEME_TITLE_STRING_NAME = "mozkey_theme_title"
-private const val THEME_SPEC_VALUE = "assets:theme_package_metadata_color_$NEW_THEME.binarypb"
-private const val BASE_THEME_SPEC_VALUE = "assets:theme_package_metadata_color_$BASE_THEME.binarypb"
-private const val THEME_TITLE_VALUE = "Science"
+/** Gboard's Blue theme spec: the picker arrays that list it are the ones the new themes join. */
+private const val BLUE_THEME_SPEC_VALUE = "assets:theme_package_metadata_color_blue.binarypb"
 
-private const val SCIENCE_BLUE = 0xFF1C3177L
-private const val SCIENCE_SUB = 0xFF7F96C2L
+/**
+ * A built-in color theme made from one of Gboard's own: [base] gives the layout and whether the
+ * keys' text is light or dark (Blue: light text, Light Pink: dark text); [colors] recolors it.
+ */
+internal class ScienceTheme(
+    val name: String,
+    val title: String,
+    val base: String,
+    val specString: String,
+    val titleString: String,
+    val gestureTrail: Long,
+    val colors: Map<String, Long>,
+) {
+    val spec get() = "assets:theme_package_metadata_color_$name.binarypb"
+}
 
-private val SCIENCE_COLORS: Map<String, Long> = mapOf(
-    "default_keyboard_background_secondary_color" to 0xFF13235AL,
-    "default_keyboard_background_primary_color" to SCIENCE_BLUE,
-    "default_generic_accent_color" to SCIENCE_SUB,
-    "default_generic_accent_color_pressed" to 0xFF5D75A8L,
-    "default_bordered_key_color" to 0xFF2E4488L,
-    "default_bordered_key_color_pressed" to 0xFFC9D2E6L,
-    "default_bordered_key_dark_color" to 0xFF253A80L,
-    "default_bordered_key_dark_color_pressed" to 0xFFBCC6DFL,
-    "color_generic_extension_background_activated" to 0xFF0F1D4AL,
-    "color_bottom_indicator_active" to 0xFFF7BB25L,
-    "inline_space_animation_color" to 0xFFFFFFFFL,
+/** The Science family, after Science Tokyo's palette (Science Blue #1C3177, its sub #7F96C2). */
+internal val SCIENCE_THEMES: List<ScienceTheme> = listOf(
+    ScienceTheme(
+        "science", "Science", "blue", "mozkey_theme_spec", "mozkey_theme_title", 0xFF7F96C2L,
+        mapOf(
+            "default_keyboard_background_secondary_color" to 0xFF13235AL,
+            "default_keyboard_background_primary_color" to 0xFF1C3177L,
+            "default_generic_accent_color" to 0xFF7F96C2L,
+            "default_generic_accent_color_pressed" to 0xFF5D75A8L,
+            "default_bordered_key_color" to 0xFF2E4488L,
+            "default_bordered_key_color_pressed" to 0xFFC9D2E6L,
+            "default_bordered_key_dark_color" to 0xFF253A80L,
+            "default_bordered_key_dark_color_pressed" to 0xFFBCC6DFL,
+            "color_generic_extension_background_activated" to 0xFF0F1D4AL,
+            "color_bottom_indicator_active" to 0xFFF7BB25L,
+            "inline_space_animation_color" to 0xFFFFFFFFL,
+        ),
+    ),
+    ScienceTheme(
+        "science_light", "Science Light", "light_pink",
+        "mozkey_theme_spec_light", "mozkey_theme_title_light", 0xFF1C3177L,
+        mapOf(
+            "default_keyboard_background_secondary_color" to 0xFFDCE2EEL,
+            "default_keyboard_background_primary_color" to 0xFFF2F4F9L,
+            "default_generic_accent_color" to 0xFF1C3177L,
+            "default_generic_accent_color_pressed" to 0xFF13235AL,
+            "default_bordered_key_color" to 0xFFFFFFFFL,
+            "default_bordered_key_color_pressed" to 0xFFE9EDF6L,
+            "default_bordered_key_dark_color" to 0xFFDCE2EEL,
+            "default_bordered_key_dark_color_pressed" to 0xFFEEF1F7L,
+            "color_generic_extension_background_activated" to 0xFF5D75A8L,
+        ),
+    ),
+    ScienceTheme(
+        "science_paper", "Science Paper", "light_pink",
+        "mozkey_theme_spec_paper", "mozkey_theme_title_paper", 0xFF1C3177L,
+        mapOf(
+            "default_keyboard_background_secondary_color" to 0xFFE9EDF6L,
+            "default_keyboard_background_primary_color" to 0xFFFFFFFFL,
+            "default_generic_accent_color" to 0xFF1C3177L,
+            "default_generic_accent_color_pressed" to 0xFF13235AL,
+            "default_bordered_key_color" to 0xFFE9EDF6L,
+            "default_bordered_key_color_pressed" to 0xFFFFFFFFL,
+            "default_bordered_key_dark_color" to 0xFFC9D2E6L,
+            "default_bordered_key_dark_color_pressed" to 0xFFE9EDF6L,
+            "color_generic_extension_background_activated" to 0xFF5D75A8L,
+        ),
+    ),
+    ScienceTheme(
+        "science_midnight", "Science Midnight", "blue",
+        "mozkey_theme_spec_midnight", "mozkey_theme_title_midnight", 0xFF7F96C2L,
+        mapOf(
+            "default_keyboard_background_secondary_color" to 0xFF08102AL,
+            "default_keyboard_background_primary_color" to 0xFF0D1838L,
+            "default_generic_accent_color" to 0xFF7F96C2L,
+            "default_generic_accent_color_pressed" to 0xFF5D75A8L,
+            "default_bordered_key_color" to 0xFF1B2A57L,
+            "default_bordered_key_color_pressed" to 0xFF3A4C80L,
+            "default_bordered_key_dark_color" to 0xFF142146L,
+            "default_bordered_key_dark_color_pressed" to 0xFF33446FL,
+            "color_generic_extension_background_activated" to 0xFF060C20L,
+            "color_bottom_indicator_active" to 0xFFF7BB25L,
+            "inline_space_animation_color" to 0xFFFFFFFFL,
+        ),
+    ),
+    ScienceTheme(
+        "science_ink", "Science Ink", "blue",
+        "mozkey_theme_spec_ink", "mozkey_theme_title_ink", 0xFFF7BB25L,
+        mapOf(
+            "default_keyboard_background_secondary_color" to 0xFF03060FL,
+            "default_keyboard_background_primary_color" to 0xFF070B18L,
+            "default_generic_accent_color" to 0xFF1C3177L,
+            "default_generic_accent_color_pressed" to 0xFF2E4488L,
+            "default_bordered_key_color" to 0xFF151D36L,
+            "default_bordered_key_color_pressed" to 0xFF2E3A60L,
+            "default_bordered_key_dark_color" to 0xFF0E1528L,
+            "default_bordered_key_dark_color_pressed" to 0xFF26314FL,
+            "color_generic_extension_background_activated" to 0xFF03060FL,
+            "color_bottom_indicator_active" to 0xFFF7BB25L,
+            "inline_space_animation_color" to 0xFFF7BB25L,
+        ),
+    ),
 )
 
 internal val pantaScienceThemeResourcePatch = resourcePatch(
-    description = "Generate a built-in deep blue color theme dynamically from Gboard's Blue theme.",
+    description = "Generate the built-in Science color themes from Gboard's Blue and Light Pink themes.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
     execute {
-        generateScienceThemeAssets()
+        SCIENCE_THEMES.forEach { generateThemeAssets(it) }
         registerScienceThemeInResources()
     }
 }
 
 context(context: ResourcePatchContext)
-private fun generateScienceThemeAssets() = with(context) {
-    val baseSheetFile = get("assets/theme/style_sheet_color_$BASE_THEME.binarypb", false)
-    val baseBorderFile = get("assets/theme/style_sheet_color_${BASE_THEME}_border.binarypb", false)
-    val baseMetaFile = get("assets/theme/theme_package_metadata_color_$BASE_THEME.binarypb", false)
+private fun generateThemeAssets(theme: ScienceTheme) = with(context) {
+    val base = theme.base
+    val baseSheetFile = get("assets/theme/style_sheet_color_$base.binarypb", false)
+    val baseBorderFile = get("assets/theme/style_sheet_color_${base}_border.binarypb", false)
+    val baseMetaFile = get("assets/theme/theme_package_metadata_color_$base.binarypb", false)
 
     check(baseSheetFile.isFile && baseBorderFile.isFile && baseMetaFile.isFile) {
-        "Base Gboard Blue theme assets not found under assets/theme/"
+        "Base Gboard theme assets for '$base' not found under assets/theme/"
     }
 
-    val scienceSheet = buildScienceStyleSheet(baseSheetFile.readBytes())
-    val scienceMeta = renameMetadataTheme(baseMetaFile.readBytes(), BASE_THEME, NEW_THEME)
+    val sheet = buildScienceStyleSheet(baseSheetFile.readBytes(), theme.colors, theme.gestureTrail)
+    val meta = renameMetadataTheme(baseMetaFile.readBytes(), base, theme.name)
 
-    get("assets/theme/style_sheet_color_$NEW_THEME.binarypb", false).writeBytes(scienceSheet)
-    get("assets/theme/style_sheet_color_${NEW_THEME}_border.binarypb", false).writeBytes(baseBorderFile.readBytes())
-    get("assets/theme/theme_package_metadata_color_$NEW_THEME.binarypb", false).writeBytes(scienceMeta)
+    get("assets/theme/style_sheet_color_${theme.name}.binarypb", false).writeBytes(sheet)
+    get("assets/theme/style_sheet_color_${theme.name}_border.binarypb", false).writeBytes(baseBorderFile.readBytes())
+    get("assets/theme/theme_package_metadata_color_${theme.name}.binarypb", false).writeBytes(meta)
 }
 
 context(context: ResourcePatchContext)
@@ -71,16 +150,18 @@ private fun registerScienceThemeInResources() = with(context) {
         root.childElements("string").forEach { el ->
             stringMap[el.getAttribute("name")] = el.textContent.trim()
         }
-        ensureString(stringsDoc, root, THEME_SPEC_STRING_NAME, THEME_SPEC_VALUE)
-        ensureString(stringsDoc, root, THEME_TITLE_STRING_NAME, THEME_TITLE_VALUE)
-        stringMap[THEME_SPEC_STRING_NAME] = THEME_SPEC_VALUE
-        stringMap[THEME_TITLE_STRING_NAME] = THEME_TITLE_VALUE
+        SCIENCE_THEMES.forEach { theme ->
+            ensureString(stringsDoc, root, theme.specString, theme.spec)
+            ensureString(stringsDoc, root, theme.titleString, theme.title)
+            stringMap[theme.specString] = theme.spec
+            stringMap[theme.titleString] = theme.title
+        }
     }
 
     document("res/values/arrays.xml").use { arraysDoc ->
         val registered = registerScienceThemeInArrays(arraysDoc, stringMap)
         check(registered > 0) {
-            "Could not locate Gboard color theme arrays referencing $BASE_THEME_SPEC_VALUE in res/values/arrays.xml"
+            "Could not locate Gboard color theme arrays referencing $BLUE_THEME_SPEC_VALUE in res/values/arrays.xml"
         }
     }
 }
@@ -97,26 +178,23 @@ internal fun registerScienceThemeInArrays(
         if (items.isEmpty()) return@forEach
 
         val resolved = items.map { item -> resolveStringValue(item.textContent.trim(), stringValues) }
-        if (resolved.none { it == BASE_THEME_SPEC_VALUE }) return@forEach
-        if (resolved.any { it == THEME_SPEC_VALUE }) {
-            updatedCount++
-            return@forEach
-        }
+        if (resolved.none { it == BLUE_THEME_SPEC_VALUE }) return@forEach
 
         // Distinguish theme-spec list array (almost all entries start with "assets:") from
         // spec/title pair array (alternating "assets:..." and display title).
         val specCount = resolved.count { it.startsWith("assets:") }
         val isPairArray = resolved.size >= 4 && specCount * 2 <= resolved.size + 1
 
-        val specItem = arraysDoc.createElement("item").apply {
-            textContent = "@string/$THEME_SPEC_STRING_NAME"
-        }
-        arrayEl.appendChild(specItem)
-        if (isPairArray) {
-            val titleItem = arraysDoc.createElement("item").apply {
-                textContent = "@string/$THEME_TITLE_STRING_NAME"
+        SCIENCE_THEMES.forEach { theme ->
+            if (resolved.any { it == theme.spec }) return@forEach
+            arrayEl.appendChild(arraysDoc.createElement("item").apply {
+                textContent = "@string/${theme.specString}"
+            })
+            if (isPairArray) {
+                arrayEl.appendChild(arraysDoc.createElement("item").apply {
+                    textContent = "@string/${theme.titleString}"
+                })
             }
-            arrayEl.appendChild(titleItem)
         }
         updatedCount++
     }
@@ -155,19 +233,23 @@ private data class PbField(
     val bytes: ByteArray = ByteArray(0),
 )
 
-internal fun buildScienceStyleSheet(blueSheetBytes: ByteArray): ByteArray {
-    val parsed = parsePb(blueSheetBytes)
+internal fun buildScienceStyleSheet(
+    baseSheetBytes: ByteArray,
+    colors: Map<String, Long>,
+    gestureTrail: Long,
+): ByteArray {
+    val parsed = parsePb(baseSheetBytes)
     val seen = mutableSetOf<String>()
     val rebuilt = parsed.map { field ->
         when {
             field.fieldNumber == 1 && field.wireType == 2 -> {
-                val inner = recolorPb(parsePb(field.bytes), SCIENCE_SUB)
+                val inner = recolorPb(parsePb(field.bytes), gestureTrail)
                 field.copy(bytes = encodePb(inner))
             }
             field.fieldNumber == 2 && field.wireType == 2 -> {
                 val entry = parsePb(field.bytes)
                 val name = entry.firstOrNull()?.bytes?.let { String(it, StandardCharsets.UTF_8) }
-                val targetColor = if (name != null) SCIENCE_COLORS[name] else null
+                val targetColor = if (name != null) colors[name] else null
                 if (targetColor != null && name != null) {
                     seen.add(name)
                     field.copy(bytes = encodePb(recolorPb(entry, targetColor)))
@@ -178,9 +260,9 @@ internal fun buildScienceStyleSheet(blueSheetBytes: ByteArray): ByteArray {
             else -> field
         }
     }
-    val missing = SCIENCE_COLORS.keys - seen
+    val missing = colors.keys - seen
     check(missing.isEmpty()) {
-        "Expected Blue theme color entries missing from Gboard style sheet: ${missing.sorted()}"
+        "Expected theme color entries missing from Gboard style sheet: ${missing.sorted()}"
     }
     return encodePb(rebuilt)
 }
