@@ -16,7 +16,7 @@
   - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so`）のみ `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）
   - 重い辞書データ **`mozc.data`（約 19 MB）** と AI モデル **`zenz-v3.2-small-Q5_K_M.gguf`（約 74 MB）** は GitHub Releases（`v1.0.0`）に分離配置し、アプリ内「Mozkey 設定」からワンタップ取得（SHA-256 検証付き）またはローカルファイル（SAF）取り込みが可能
 - **完全共存パッケージ (`dev.mozkey.panta.gboard`)**: 公式 Gboard（`com.google.android.inputmethod.latin`）・本家 PixelBoard・他バージョンの Panta と競合せず共存可能
-- **Science テーマ動的生成**: ユーザーの Gboard 内 Blue テーマからパッチ適用時に Science Tokyo パレットのテーマを動的生成
+- **カスタムテーマ動的生成**: ユーザーの Gboard 内 Blue テーマからパッチ適用時にカスタムブルーテーマ（`Science`）を動的生成
 
 ---
 

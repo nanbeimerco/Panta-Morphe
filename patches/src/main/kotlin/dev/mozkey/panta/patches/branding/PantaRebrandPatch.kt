@@ -21,7 +21,7 @@ private val DENSITY_SIZES = listOf(
 )
 
 internal val pantaRebrandResourcePatch = resourcePatch(
-    description = "Apply Panta Science Tokyo launcher icon and user-visible Panta branding.",
+    description = "Apply Panta launcher icon and user-visible Panta branding.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 

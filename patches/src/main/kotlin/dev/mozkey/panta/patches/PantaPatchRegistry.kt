@@ -49,7 +49,7 @@ val pantaMozkeyEnginePatch = resourcePatch(
 
 val pantaScienceThemePatch = resourcePatch(
     name = "Panta Science Theme",
-    description = "Add the Science Tokyo color palette as a built-in Gboard theme.",
+    description = "Add a built-in deep blue color theme to Gboard.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)

@@ -35,7 +35,7 @@ private val SCIENCE_COLORS: Map<String, Long> = mapOf(
 )
 
 internal val pantaScienceThemeResourcePatch = resourcePatch(
-    description = "Generate Science Tokyo built-in color theme dynamically from Gboard's Blue theme.",
+    description = "Generate a built-in deep blue color theme dynamically from Gboard's Blue theme.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
