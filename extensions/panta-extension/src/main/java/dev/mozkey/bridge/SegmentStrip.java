@@ -615,6 +615,14 @@ public final class SegmentStrip {
     static void onSentenceClosed() {
         scheduleSample(400);  // between sentences: catches a theme change for the next one
         main.post(() -> {
+            if (!segments.isEmpty()) {
+                StringBuilder r = new StringBuilder(), v = new StringBuilder();
+                for (String[] s : segments) {
+                    v.append(s[0]);
+                    r.append(s[1]);
+                }
+                GlideLog.sentence(r.toString(), v.toString());
+            }
             generation++;
             segments.clear();
             analyzedReadings = null;
@@ -735,6 +743,7 @@ public final class SegmentStrip {
         for (int k = 0; k < i; k++) offset += segments.get(k)[0].length();
         long now = android.os.SystemClock.uptimeMillis();
         boolean twice = i == lastTapIndex && now - lastTapAt < DOUBLE_TAP_MS;
+        MozkeyBridge.trace("strip tap segment " + i + (twice ? " (twice)" : "") + " offset " + offset);
         lastTapIndex = twice ? -1 : i;
         lastTapAt = now;
         if (twice) {
@@ -780,6 +789,7 @@ public final class SegmentStrip {
     /** "あ": leave Shift-English and go on with the same sentence in Japanese. */
     private static void onKanaTapped() {
         if (service == null) return;
+        MozkeyBridge.trace("strip tap kana");
         MozkeyBridge.requestHiragana(true);
         if (!SoftCommit.pokeCursor(service, 0)) {
             MozkeyBridge.requestHiragana(false);
@@ -791,6 +801,7 @@ public final class SegmentStrip {
     /** "✓": fix the sentence as it is, without a new line. */
     private static void onCommitTapped() {
         if (service == null) return;
+        MozkeyBridge.trace("strip tap commit");
         MozkeyBridge.requestSubmit(true);
         if (!SoftCommit.pokeCursor(service, 0)) MozkeyBridge.requestSubmit(false);
     }
@@ -803,6 +814,13 @@ public final class SegmentStrip {
             if (f.length >= 2) out.add(new String[] {f[0], f[1], f.length >= 3 ? f[2] : "0"});
         }
         return out;
+    }
+
+    /** The open sentence's reading, as the strip last showed it (main thread). */
+    static String currentReading() {
+        StringBuilder b = new StringBuilder();
+        for (String[] s : segments) b.append(s[1]);
+        return b.toString();
     }
 
     private static String readingsOf(List<String[]> segs) {

@@ -24,6 +24,16 @@ final class Settings {
     static final String COMMIT_CONVERTED = "bridge.commit_converted";
     /** Not a Mozc config field: Space in an open sentence (mozcjni.cc, SpaceCommitsOn). */
     static final String SPACE = "bridge.space";
+    /** Glide typing: Sumire's best readings picked again with Mozc's conversion cost (Glide). */
+    static final String GLIDE_RERANK = "strip.glide_rerank";
+    /** Glide typing, experimental: a glide right after another reads the two together (Glide). */
+    static final String GLIDE_JOINT = "strip.glide_joint";
+    /** Test builds: glide the readings the strip shows, to measure accuracy (GlideLog). */
+    static final String GLIDE_EVAL = "strip.glide_eval";
+    static final String GLIDE_EVAL_INDEX = "strip.glide_eval_index";
+    static final String GLIDE_RESCORE = "strip.glide_rescore";
+    static final String GLIDE_EVAL_PAIRS = "strip.glide_eval_pairs";
+    static final String GLIDE_EVAL_PAIR_INDEX = "strip.glide_eval_pair_index";
     static final String SPACE_CANDIDATE = "candidate";
     static final String SPACE_HALF = "half";
     static final String SPACE_MODE = "mode";
@@ -99,6 +109,23 @@ final class Settings {
             .dependsOn = STRIP_HIDE_CANDIDATES;
         choice(strip, STRIP_MAX_LINES, "上段の最大行数", "1",
             a("1", "2", "3", "4"), a("1行", "2行まで", "3行まで", "4行まで"));
+
+        Section glide = section("グライド入力");
+        bool(glide, GLIDE_RERANK, "Mozc で候補を選び直す",
+            "なぞった読みの候補から、変換しやすいものを Mozc で選びます。精度が上がる代わりに、指を離してから入力されるまで少し遅れることがあります", true);
+        bool(glide, GLIDE_JOINT, "続けてなぞったとき前の部分を見直す（実験的）",
+            "続けてなぞると、後ろの部分も見て直前の部分を選び直します（「っ」の抜けなど）。直すときは前の部分を消して打ち直します", false);
+
+        if (MozkeyBridge.traceBuild()) {
+            Section eval = section("グライド評価（テスト版のみ）");
+            bool(eval, GLIDE_EVAL, "お題モード",
+                "上段に出る読みをなぞって精度を測ります。入力欄には何も入りません", false);
+            bool(eval, GLIDE_EVAL_PAIRS, "2回に分けてなぞるお題",
+                "お題を前半・後半の2回でなぞります（後ろを見て前を直す仕組みの評価用）", false)
+                .dependsOn = GLIDE_EVAL;
+            bool(eval, GLIDE_RESCORE, "記録をMozcで再採点",
+                "記録したグライドの候補にMozcの変換コストを付けて glide_costs.jsonl に書きます。終わると自動でオフに戻ります", false);
+        }
 
         Section conv = section("変換");
         choice(conv, "live_conversion_min_key_length", "ライブ変換を始める文字数", "2",
@@ -226,6 +253,8 @@ final class Settings {
         listener = (p, key) -> {
             if (key == null || !key.startsWith("strip.")) MozkeyBridge.setSettings(engineText(app));
             SegmentStrip.onSettingsChanged();
+            if (GLIDE_EVAL.equals(key) || GLIDE_EVAL_PAIRS.equals(key)) Glide.onSettingsChanged();
+            if (GLIDE_RESCORE.equals(key) && bool(app, GLIDE_RESCORE, false)) GlideLog.rescore(app);
         };
         prefs(app).registerOnSharedPreferenceChangeListener(listener);
     }

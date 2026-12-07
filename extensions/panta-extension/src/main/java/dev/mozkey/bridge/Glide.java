@@ -75,7 +75,13 @@ final class Glide {
     private static String measuredFor = "";
 
     // ---- touch
-    private static final int IDLE = 0, TRACK = 1, GLIDE = 2;
+    private static final int IDLE = 0, TRACK = 1, GLIDE = 2, SWALLOW = 3;
+    /**
+     * Shorter than this from touch to release is a tap whose finger slid, not a glide (recorded:
+     * slid taps took 72 to 93 ms, the shortest real glide 219 ms). A second finger within this time
+     * is typing with two fingers.
+     */
+    private static final long SHORT_GLIDE_MS = 150;
     private static int state = IDLE;
     private static float downX, downY;
     private static long tBase;              // event times are kept relative to the touch's start
@@ -94,6 +100,9 @@ final class Glide {
     private static String bsBase;           // the reading before the finger went for Backspace
     private static boolean bsTouched;       // Backspace deleted something in this rest
     private static boolean waitLetter;      // after a rest on Backspace: a new part starts on a letter
+    private static int bsCount;             // Backspace rests in this glide (records: its parts)
+    private static float[] lastCoords = new float[27 * 2];  // the layout Sumire has (records)
+    private static byte[] lastMask = new byte[27];
 
     private Glide() {}
 
@@ -134,6 +143,38 @@ final class Glide {
         f.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         load(f.getContext().getApplicationContext() != null ? f.getContext().getApplicationContext() : f.getContext());
+        showIdle();
+    }
+
+    /** Settings changed: the prompt shows or goes. */
+    static void onSettingsChanged() {
+        main.post(() -> {
+            pairStep = 0;
+            lastGlide = null;
+            if (frame != null && state == IDLE) showIdle();
+        });
+    }
+
+    /** Between glides: the prompt in prompt mode, else the sentence. */
+    private static void showIdle() {
+        if (frame != null && GlideLog.promptMode(frame.getContext())) {
+            Context ctx = frame.getContext();
+            String text = promptReading(ctx);
+            if (GlideLog.pairMode(ctx)) {
+                String[] parts = GlideLog.pairParts(GlideLog.prompt(ctx));
+                text = pairStep == 0 ? "［" + parts[0] + "］" + parts[1] : parts[0] + "［" + parts[1] + "］";
+            }
+            SegmentStrip.glidePreview("お題 " + GlideLog.promptNumber(ctx) + "/" + GlideLog.promptCount(ctx)
+                + "　" + text);
+        } else {
+            SegmentStrip.glidePreview(null);
+        }
+    }
+
+    private static String promptReading(Context ctx) {
+        String p = GlideLog.prompt(ctx);
+        if (GlideLog.pairMode(ctx)) return GlideLog.pairParts(p)[pairStep];
+        return p.substring(p.indexOf(':') + 1);
     }
 
     private static void load(Context ctx) {
@@ -197,6 +238,7 @@ final class Glide {
                 return false;
             }
             case MotionEvent.ACTION_MOVE:
+                if (state == SWALLOW) return true;
                 if (state == TRACK) {
                     seg.add(new float[] {x, y, t - tBase});
                     if (Math.hypot(x - downX, y - downY) < keyWidth() * 0.6f) return false;
@@ -213,27 +255,54 @@ final class Glide {
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (state == TRACK) state = IDLE;
-                return state == GLIDE;
+                if (state == GLIDE && t - tBase < SHORT_GLIDE_MS && bsCount == 0) {
+                    // Typing with two fingers, not a glide: the first finger's key, then this one's.
+                    int i = ev.getActionIndex();
+                    asTaps(new float[] {downX, downY}, new float[] {ev.getX(i), ev.getY(i)}, "second finger");
+                    state = SWALLOW;  // the rest of this touch is spent
+                    return true;
+                }
+                return state == GLIDE || state == SWALLOW;
             case MotionEvent.ACTION_POINTER_UP:
-                return state == GLIDE;
+                return state == GLIDE || state == SWALLOW;
             case MotionEvent.ACTION_UP: {
                 int s = state;
                 state = IDLE;
+                if (s == GLIDE && t - tBase < SHORT_GLIDE_MS && bsCount == 0) {
+                    // Too short for a glide: a tap whose finger slid. The key it went down on.
+                    asTaps(new float[] {downX, downY}, null, "short");
+                    return true;
+                }
                 if (s == GLIDE) {
                     finish(false);
                     return true;
                 }
-                return false;
+                return s == SWALLOW;
             }
             case MotionEvent.ACTION_CANCEL: {
                 int s = state;
                 state = IDLE;
                 if (s == GLIDE) finish(true);
-                return s == GLIDE;
+                return s == GLIDE || s == SWALLOW;
             }
             default:
-                return state == GLIDE;
+                return state == GLIDE || state == SWALLOW;
         }
+    }
+
+    /**
+     * Not a glide after all: drops it (Gboard had its touch cancelled) and taps the keys under
+     * [first] and [second] (null: none) instead.
+     */
+    private static void asTaps(float[] first, float[] second, String why) {
+        main.removeCallbacks(TICK);
+        ++generation;
+        MozkeyBridge.trace("glide -> taps (" + why + ")");
+        reset();
+        List<RectF> taps = new ArrayList<>();
+        taps.add(new RectF(first[0], first[1], first[0], first[1]));
+        if (second != null) taps.add(new RectF(second[0], second[1], second[0], second[1]));
+        main.post(() -> tapAll(taps));
     }
 
     private static void startGlide(MotionEvent ev) {
@@ -247,6 +316,7 @@ final class Glide {
         live = "";
         bsBase = null;
         inBs = cancelZone = waitLetter = false;
+        bsCount = 0;
         decodeBusy = false;
         lastDecodeAt = 0;
         for (float[] p : seg) trail.add(p);
@@ -258,6 +328,10 @@ final class Glide {
     }
 
     private static void showPreview() {
+        if (frame != null && GlideLog.promptMode(frame.getContext())) {
+            SegmentStrip.glidePreview(promptReading(frame.getContext()) + " ← " + committed + live);
+            return;
+        }
         SegmentStrip.glidePreview(committed + live);
     }
 
@@ -291,6 +365,7 @@ final class Glide {
      * so keys only crossed on the way are not part of what gets deleted from.
      */
     private static void enterBs(long t) {
+        bsCount++;
         inBs = true;
         bsTouched = false;
         bsEnterAt = t;
@@ -410,6 +485,60 @@ final class Glide {
         }
     }
 
+    /** Sumire's best readings reranked with Mozc (tuned on recorded glides: glide_eval.py rerank). */
+    private static final int RERANK_TOP = 8;
+    private static final double RERANK_LM = 0.5;      // weight of Sumire's kana LM (its CTC score keeps 1)
+    private static final double RERANK_MOZC = 1e-3;   // per unit of Mozc conversion cost
+    private static final double RERANK_UNCONVERTED = 30;
+
+    /**
+     * The reading to type: the best of Sumire's rows by ctc + a*lm - b*mozc, where mozc is the cost
+     * Mozc adds converting the reading after [context]. Runs on the worker; Sumire's own best when
+     * Mozc cannot answer.
+     */
+    private static String rerank(String[] rows, String context) {
+        List<String> readings = new ArrayList<>();
+        List<double[]> scores = new ArrayList<>();
+        for (String r : rows) {
+            if (r.startsWith("#")) continue;
+            String[] f = r.split("\t");
+            if (f.length < 4 || f[0].isEmpty()) continue;
+            try {
+                scores.add(new double[] {Double.parseDouble(f[2]), Double.parseDouble(f[3])});
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            readings.add(f[0]);
+        }
+        if (readings.size() < 2) return best(rows);
+        long t0 = System.nanoTime();
+        String[] lines = MozkeyBridge.readingCosts(context, readings).split("\n");
+        if (lines.length < readings.size() + 1) return best(rows);
+        long base = costOf(lines[0]);
+        int pick = 0;
+        double top = -Double.MAX_VALUE;
+        for (int i = 0; i < readings.size(); i++) {
+            long c = costOf(lines[i + 1]);
+            double mozc = c >= 0 && base >= 0 ? (c - base) * RERANK_MOZC : RERANK_UNCONVERTED;
+            double s = scores.get(i)[0] + RERANK_LM * scores.get(i)[1] - mozc;
+            if (s > top) {
+                top = s;
+                pick = i;
+            }
+        }
+        MozkeyBridge.trace("glide rerank " + (System.nanoTime() - t0) / 1000000 + " ms, pick " + pick);
+        return readings.get(pick);
+    }
+
+    private static long costOf(String line) {
+        int tab = line.indexOf('\t');
+        try {
+            return Long.parseLong(tab < 0 ? line : line.substring(0, tab));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private static String best(String[] rows) {
         for (String r : rows) {
             if (r.startsWith("#")) continue;
@@ -453,16 +582,191 @@ final class Glide {
         final String before = committed;
         final float[] packed = !waitLetter && seg.size() >= 2 ? pack(seg) : null;
         inBs = false;
+        final boolean logging = GlideLog.on();
+        final Context ctx = frame.getContext();
+        final boolean prompt = GlideLog.promptMode(ctx);
+        final String label = prompt ? promptReading(ctx) : null;
+        final boolean pairSecond = prompt && GlideLog.pairMode(ctx) && pairStep == 1;
+        // The previous glide, when it is still the end of the sentence: this one may correct it.
+        final Last last = lastGlide;
+        lastGlide = null;
+        final boolean rerankOn = Settings.bool(ctx, Settings.GLIDE_RERANK, true);
+        // Two-part prompts measure the joint reading whatever the setting says.
+        final boolean jointOn = Settings.bool(ctx, Settings.GLIDE_JOINT, false) || pairSecond;
+        final String context = prompt ? (pairSecond && last != null ? last.ctx + last.typed : "")
+            : SegmentStrip.currentReading();
+        final boolean canJoin = jointOn && last != null && before.isEmpty() && packed != null
+            && context.equals(last.ctx + last.typed);
+        final float[] coords = lastCoords.clone();
+        final byte[] mask = lastMask.clone();
+        final int parts = bsCount + 1;
         worker.execute(() -> {
-            String[] rows = packed != null ? decode(packed, 1) : new String[0];
+            String[] rows = packed != null ? decode(packed, RERANK_TOP) : new String[0];
+            final String pick = packed == null ? "" : rerankOn ? rerank(rows, context + before) : best(rows);
+            final String[] joined = canJoin ? joint(last.ctx, last.rows, last.typed, rows, pick) : null;
             main.post(() -> {
                 if (gen != generation) return;
-                String reading = before + (packed != null ? best(rows) : "");
-                MozkeyBridge.trace("glide -> " + reading.length() + " chars");
+                String prev = joined != null ? joined[0] : null;
+                String next = joined != null ? joined[1] : pick;
+                String reading = before + next;
+                MozkeyBridge.trace("glide -> " + reading.length() + " chars"
+                    + (joined != null ? ", joint " + (prev.equals(last.typed) ? "kept" : "fixed") : ""));
+                int id = 0;
+                if (logging && packed != null) {
+                    id = GlideLog.glide(prompt ? "prompt" : "natural", label, context, coords, mask, packed, rows,
+                        reading, parts);
+                    if (joined != null) GlideLog.joint(last.id, id, last.ctx, last.typed, prev, pick, next);
+                }
+                String ctxAfter = (canJoin ? last.ctx + prev : context);
+                if (packed != null && before.isEmpty()) lastGlide = new Last(ctxAfter, next, rows, id);
+                if (prompt) {
+                    // Nothing goes into the editor: the result shows, then the next prompt.
+                    reset();
+                    if (GlideLog.pairMode(ctx) && pairStep == 0) {
+                        pairStep = 1;
+                        boolean ok = reading.equals(label);
+                        SegmentStrip.glidePreview((ok ? "○ " : "× ") + reading + "　→ 続けて後半");
+                        final int shown = generation;
+                        main.postDelayed(() -> {
+                            if (shown == generation && state == IDLE) showIdle();
+                        }, 600);
+                        return;
+                    }
+                    String shownText;
+                    boolean ok;
+                    if (pairSecond) {
+                        String[] want = GlideLog.pairParts(GlideLog.prompt(ctx));
+                        String p1 = prev != null ? prev : last != null ? last.typed : "";
+                        ok = p1.equals(want[0]) && reading.equals(want[1]);
+                        shownText = p1 + "｜" + reading + (ok ? "" : "　→ " + want[0] + "｜" + want[1])
+                            + (prev != null && !prev.equals(last.typed) ? "（前半を修正）" : "");
+                        pairStep = 0;
+                        lastGlide = null;
+                    } else {
+                        ok = reading.equals(label);
+                        shownText = reading + (ok ? "" : "　→ " + label);
+                        lastGlide = null;
+                    }
+                    SegmentStrip.glidePreview((ok ? "○ " : "× ") + shownText);
+                    GlideLog.nextPrompt(ctx);
+                    final int shown = generation;
+                    main.postDelayed(() -> {
+                        if (shown == generation && state == IDLE) showIdle();
+                    }, ok ? 700 : 1800);
+                    return;
+                }
                 reset();  // the strip shows the sentence again; the reading follows as typed
-                if (!reading.isEmpty()) type(reading);
+                if (prev != null && !prev.equals(last.typed)) {
+                    // The previous glide read better another way with this one after it: retype it.
+                    tapBackspace(last.typed.length());
+                    type(prev + reading);
+                } else if (!reading.isEmpty()) {
+                    type(reading);
+                }
             });
         });
+    }
+
+    // ------------------------------------------------------------------ the glide before
+
+    /** A glide typed at the end of the sentence: [ctx] before it, its reading and Sumire's rows. */
+    private static final class Last {
+        final String ctx, typed;
+        final String[] rows;
+        final int id;
+
+        Last(String ctx, String typed, String[] rows, int id) {
+            this.ctx = ctx;
+            this.typed = typed;
+            this.rows = rows;
+            this.id = id;
+        }
+    }
+
+    private static Last lastGlide;
+    private static int pairStep;  // prompt mode, two-part prompts: 0 the first part, 1 the second
+
+    static final int JOINT_PREV = 3;
+    static final int JOINT_NEXT = 3;
+    static final double JOINT_VARIANT = 2.0;  // Sumire gives no evidence for an added or dropped small tsu
+
+    /**
+     * The previous glide and this one read together: their best few readings (the previous one's
+     * also with a small tsu added or dropped) scored as Sumire's two scores plus Mozc's cost of
+     * converting both after [ctx]. Returns {previous, this} or null when Mozc cannot answer.
+     */
+    static String[] joint(String ctx, String[] prevRows, String prevTyped, String[] rows, String pick) {
+        Map<String, Double> prev = topScores(prevRows, JOINT_PREV, prevTyped);
+        Map<String, Double> next = topScores(rows, JOINT_NEXT, pick);
+        if (!prev.containsKey(prevTyped) || !next.containsKey(pick)) return null;
+        double typedScore = prev.get(prevTyped);
+        for (String v : sokuonVariants(prevTyped)) {
+            if (!prev.containsKey(v)) prev.put(v, typedScore - JOINT_VARIANT);
+        }
+        List<String> ps = new ArrayList<>(), ns = new ArrayList<>(), combos = new ArrayList<>();
+        for (String p : prev.keySet()) {
+            for (String n : next.keySet()) {
+                ps.add(p);
+                ns.add(n);
+                combos.add(p + n);
+            }
+        }
+        long t0 = System.nanoTime();
+        String[] lines = MozkeyBridge.readingCosts(ctx, combos).split("\n");
+        if (lines.length < combos.size() + 1) return null;
+        int best = -1;
+        double top = -Double.MAX_VALUE;
+        for (int i = 0; i < combos.size(); i++) {
+            long c = costOf(lines[i + 1]);
+            double mozc = c >= 0 ? c * RERANK_MOZC : 1000;
+            double s = prev.get(ps.get(i)) + next.get(ns.get(i)) - mozc;
+            if (s > top) {
+                top = s;
+                best = i;
+            }
+        }
+        MozkeyBridge.trace("glide joint " + combos.size() + " in " + (System.nanoTime() - t0) / 1000000 + " ms");
+        return best < 0 ? null : new String[] {ps.get(best), ns.get(best)};
+    }
+
+    /** Sumire's score (ctc + a*lm) of the best [k] rows, and of [keep] whatever its rank. */
+    private static Map<String, Double> topScores(String[] rows, int k, String keep) {
+        List<String> rs = new ArrayList<>();
+        List<Double> sc = new ArrayList<>();
+        for (String r : rows) {
+            if (r.startsWith("#")) continue;
+            String[] f = r.split("\t");
+            if (f.length < 4 || f[0].isEmpty() || rs.contains(f[0])) continue;
+            try {
+                sc.add(Double.parseDouble(f[2]) + RERANK_LM * Double.parseDouble(f[3]));
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            rs.add(f[0]);
+        }
+        Integer[] order = new Integer[rs.size()];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        java.util.Arrays.sort(order, (x, y) -> Double.compare(sc.get(y), sc.get(x)));
+        Map<String, Double> out = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < order.length && out.size() < k; i++) out.put(rs.get(order[i]), sc.get(order[i]));
+        int j = rs.indexOf(keep);
+        if (j >= 0) out.put(keep, sc.get(j));
+        return out;
+    }
+
+    /** [r] with one small tsu added (before a k/s/t/p kana) or dropped. */
+    static List<String> sokuonVariants(String r) {
+        List<String> out = new ArrayList<>();
+        for (int i = 1; i < r.length(); i++) {
+            char before = r.charAt(i - 1);
+            String roma = INPUT.get((int) r.charAt(i));
+            if (before == 'っ' || before == 'ん' || before == 'ー' || roma == null) continue;
+            if ("kstp".indexOf(roma.charAt(0)) >= 0) out.add(r.substring(0, i) + "っ" + r.substring(i));
+        }
+        for (int i = 0; i < r.length(); i++) {
+            if (r.charAt(i) == 'っ') out.add(r.substring(0, i) + r.substring(i + 1));
+        }
+        return out;
     }
 
     private static void reset() {
@@ -471,7 +775,8 @@ final class Glide {
         live = "";
         bsBase = null;
         inBs = cancelZone = waitLetter = false;
-        SegmentStrip.glidePreview(null);
+        bsCount = 0;
+        showIdle();
         if (overlay != null) overlay.invalidate();
     }
 
@@ -554,24 +859,36 @@ final class Glide {
     private static boolean trailOn = true;
     private static String lastPrefs = "";
 
-    /** Reads one of Gboard's settings; also refreshes the trail setting for this glide. */
+    /**
+     * Reads one of Gboard's settings; also refreshes the trail setting for this glide. Gboard keeps
+     * its default preferences in device-protected storage (readable before the first unlock), not
+     * in the app's usual data directory: read them there, falling back to the usual file.
+     */
     private static boolean gboardPref(String key) {
         try {
             Context ctx = frame.getContext();
-            java.util.Map<String, ?> all = ctx.getSharedPreferences(
-                ctx.getPackageName() + "_preferences", Context.MODE_PRIVATE).getAll();
-            Object glide = all.get(GBOARD_GLIDE), trail = all.get(GBOARD_TRAIL);
+            String name = ctx.getPackageName() + "_preferences";
+            Context de = ctx.createDeviceProtectedStorageContext();
+            java.util.Map<String, ?> all = de.getSharedPreferences(name, Context.MODE_PRIVATE).getAll();
+            java.util.Map<String, ?> ce = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).getAll();
+            Object glide = pick(all, ce, GBOARD_GLIDE), trail = pick(all, ce, GBOARD_TRAIL);
             trailOn = trail == null || !"false".equals(trail.toString());
-            String seen = glide + "/" + trail;
+            String seen = glide + "/" + trail + " de=" + all.get(GBOARD_GLIDE) + "/" + all.get(GBOARD_TRAIL)
+                + " ce=" + ce.get(GBOARD_GLIDE) + "/" + ce.get(GBOARD_TRAIL) + " de keys=" + all.size();
             if (!seen.equals(lastPrefs)) {
                 lastPrefs = seen;
-                MozkeyBridge.trace("glide gboard prefs glide=" + glide + " trail=" + trail);
+                MozkeyBridge.trace("glide gboard prefs glide=" + seen);
             }
-            Object v = all.get(key);
+            Object v = pick(all, ce, key);
             return v == null || !"false".equals(v.toString());
         } catch (Throwable t) {
             return true;
         }
+    }
+
+    private static Object pick(java.util.Map<String, ?> de, java.util.Map<String, ?> ce, String key) {
+        Object v = de.get(key);
+        return v != null ? v : ce.get(key);
     }
 
     /** Gboard's current language is Japanese (its QWERTY then types romaji into Mozkey). */
@@ -709,6 +1026,8 @@ final class Glide {
             coords[i * 2 + 1] = clamp((r.centerY() - letters.top) / letters.height(), 0, 1);
             mask[i] = 1;
         }
+        lastCoords = coords;
+        lastMask = mask;
         for (float c : coords) sig.append(Math.round(c * 1000)).append(',');
         String s = sig.toString();
         if (!s.equals(layoutKey) && handle != 0) {

@@ -142,7 +142,7 @@ public final class SoftCommit extends InputConnectionWrapper {
                     // In between: to Gboard the sentence ends at this cursor, as it did at that
                     // moment of the rewrite; else it sees the cursor inside and moves the engine's.
                     fixedCandEnd = ss;
-                    keepCursorAt(ss, hit[6]);
+                    keepCursorAt(ss, hit[6], edit);
                 }
                 return hit[1];
             }
@@ -184,15 +184,22 @@ public final class SoftCommit extends InputConnectionWrapper {
 
     /**
      * The in-between selection of a rewrite came last: if the editor really left its cursor
-     * there (no later report), put it back where the edit ended. Runs under LOCK.
+     * there (no later report), put it back where the edit ended. Runs under LOCK. Only for the
+     * latest edit, and only inside the sentence as it is now: an older edit's report can end at
+     * the same cursor after the sentence shrank (a zenz correction), and its end would then be
+     * past the sentence (after a line break, say).
      */
-    private void keepCursorAt(final int between, final int end) {
+    private void keepCursorAt(final int between, final int end, final int edit) {
         if (between == end) return;
         final SoftCommit self = this;
         MAIN.postDelayed(() -> {
             synchronized (LOCK) {
                 if (current != self || native_ || start < 0) return;
                 if (selStart != between || selEnd != between) return;
+                if (edit != editSeq || end < start || end > start + written.length()) {
+                    d("cursor stays at " + between + " (stale edit " + edit + "/" + editSeq + ", end " + end + ")");
+                    return;
+                }
                 d("cursor back from " + between + " to " + end);
                 setSelection(end, end);
             }
@@ -618,6 +625,8 @@ public final class SoftCommit extends InputConnectionWrapper {
             int same = 0;
             int n = Math.min(written.length(), t.length());
             while (same < n && written.charAt(same) == t.charAt(same)) same++;
+            // The whole sentence rewritten (a zenz correction): older in-between cursors are void.
+            if (same == 0) expected.removeIf(e -> e[5] == 1);
             if (start + same != cursor) {
                 expected.addLast(new int[] {start + same, start, start + t.length(), now(), edit, 1, cursor});
             }
