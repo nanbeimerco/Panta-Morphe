@@ -40,7 +40,9 @@ public final class SoftCommit extends InputConnectionWrapper {
      * the sentence, say) would pass for one of our edits, and Gboard would not move its cursor.
      */
     private final ArrayDeque<int[]> expected = new ArrayDeque<>();
-    private static final int EXPECT_MS = 400;
+    // Long: an editor busy while keys come fast reports old cursor positions late, and an old
+    // one taken for a tap put the engine's cursor inside the sentence ("文字|文字").
+    private static final int EXPECT_MS = 3000;
 
     private static int now() {
         return (int) android.os.SystemClock.uptimeMillis();
@@ -68,6 +70,7 @@ public final class SoftCommit extends InputConnectionWrapper {
 
     private static void d(String msg) {
         if (DEBUG) Log.d(TAG, msg);
+        MozkeyBridge.trace("sc " + msg);  // test builds only
     }
 
     /** Called from the patched LatinIME.getCurrentInputConnection(). */
@@ -137,6 +140,7 @@ public final class SoftCommit extends InputConnectionWrapper {
                 && stillInEditor(ss)) {
             fixedCandEnd = start + written.length();
             MozkeyBridge.tapCursor(ss - start);
+            scheduleSnap();
             return start;
         }
         // Anywhere else: the sentence is closed and stays as written.
@@ -148,6 +152,30 @@ public final class SoftCommit extends InputConnectionWrapper {
         written = "";
         expected.clear();
         return cs;
+    }
+
+    private static final android.os.Handler MAIN =
+        new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /**
+     * A tap inside a word whose kanji have no known boundary (今日) puts the engine's cursor at
+     * the word's edge, but the editor keeps its cursor where the finger was, and typing went in
+     * somewhere else than shown. Once the engine has answered, move the editor's cursor to where
+     * the engine's is. Runs under LOCK.
+     */
+    private void scheduleSnap() {
+        final SoftCommit self = this;
+        Runnable snap = () -> {
+            synchronized (LOCK) {
+                if (current != self || native_ || start < 0 || selStart != selEnd) return;
+                if (MozkeyBridge.tapPending()) return;  // the engine has not taken it yet
+                int dc = MozkeyBridge.displayCursor();
+                int at = start + (dc < 0 ? written.length() : Math.min(dc, written.length()));
+                if (at != selStart) setSelection(at, at);
+            }
+        };
+        MAIN.postDelayed(snap, 120);
+        MAIN.postDelayed(snap, 300);
     }
 
     /**
@@ -329,6 +357,29 @@ public final class SoftCommit extends InputConnectionWrapper {
         synthetic = true;
         try {
             ims.onUpdateSelection(e, e, at, at, s, e);
+        } finally {
+            synthetic = false;
+        }
+        return true;
+    }
+
+    /**
+     * Pokes at the end of the open sentence (the engine's delayed live conversion). Gboard sends
+     * nothing for a move to where its cursor already is, so this moves it one back (which the
+     * engine ignores) and then to the end. Main thread.
+     */
+    static boolean pokeEnd(android.inputmethodservice.InputMethodService ims) {
+        int s, e;
+        synchronized (LOCK) {
+            SoftCommit sc = current;
+            if (sc == null || sc.native_ || sc.start < 0 || sc.written.length() == 0) return false;
+            s = sc.start;
+            e = sc.start + sc.written.length();
+        }
+        synthetic = true;
+        try {
+            ims.onUpdateSelection(e, e, e - 1, e - 1, s, e);
+            ims.onUpdateSelection(e - 1, e - 1, e, e, s, e);
         } finally {
             synthetic = false;
         }

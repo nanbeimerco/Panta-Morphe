@@ -20,6 +20,8 @@ final class Settings {
     static final String STRIP_MAX_LINES = "strip.max_lines";
     /** Not a Mozc config field: the bridge reads it (mozcjni.cc, BracketCursorOn). */
     static final String BRACKET_CURSOR = "bridge.bracket_cursor";
+    static final String HALFWIDTH_ALNUM = "bridge.halfwidth_alnum";
+    static final String COMMIT_CONVERTED = "bridge.commit_converted";
 
     enum Kind { BOOL, CHOICE, FLAGS }
 
@@ -94,6 +96,11 @@ final class Settings {
         Section conv = section("変換");
         choice(conv, "live_conversion_min_key_length", "ライブ変換を始める文字数", "2",
             a("1", "2", "3", "4"), a("1文字から", "2文字から", "3文字から", "4文字から"));
+        choice(conv, "live_conversion_delay_msec", "ライブ変換の遅延", "0",
+            a("0", "100", "200", "300", "500", "750", "1000", "1500", "2000", "3000"),
+            a("なし（すぐ変換）", "0.1秒", "0.2秒", "0.3秒", "0.5秒", "0.75秒", "1秒", "1.5秒", "2秒", "3秒"));
+        bool(conv, COMMIT_CONVERTED, "確定するときは変換してから",
+            "遅延の途中でエンターや✓を押しても、ひらがなのままではなく変換した文字で確定します", true);
         choice(conv, "punctuation_method", "句読点", "TOUTEN_KUTEN",
             a("TOUTEN_KUTEN", "COMMA_PERIOD", "TOUTEN_PERIOD", "COMMA_KUTEN"),
             a("、。", "，．", "、．", "，。"));
@@ -109,6 +116,8 @@ final class Settings {
             a("1", "2", "4", "8"), a("。", "、", "？", "！")).dependsOn = "use_auto_conversion";
         bool(conv, BRACKET_CURSOR, "括弧の中にカーソルを置く",
             "（）や【】に変換したとき、カーソルを括弧の間に移します", true);
+        bool(conv, HALFWIDTH_ALNUM, "英数字を半角にする",
+            "文の途中の英字や数字も半角で入力します。オフにすると Mozc 標準（入力中は全角）になります", true);
         bool(conv, "use_direct_commit", "句読点などで直接確定", null, false);
         flags(conv, "direct_commit_key", "直接確定する文字", null, "0",
             a("1", "2", "4", "8", "16", "32", "64", "128", "256"),

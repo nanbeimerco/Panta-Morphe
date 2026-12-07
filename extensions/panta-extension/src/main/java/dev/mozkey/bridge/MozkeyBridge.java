@@ -248,6 +248,13 @@ public final class MozkeyBridge {
         if (bound) nativeRequestFocus(index);
     }
 
+    /** The next MOVE_CURSOR from Gboard puts the cursor at the end of segment [index] (-1: none). */
+    static void requestCursorEnd(int index) {
+        if (bound) nativeRequestCursorEnd(index);
+    }
+
+    private static native void nativeRequestCursorEnd(int index);
+
     private static native void nativeRequestFocus(int index);
 
     private static final boolean TRACE = false;
@@ -310,6 +317,20 @@ public final class MozkeyBridge {
     static void tapCursor(int offset) {
         if (bound) nativeTapCursor(offset);
     }
+
+    /** True while the engine's cursor is inside the sentence (not at its end). */
+    static boolean cursorInside() {
+        return bound && nativeCursorInside();
+    }
+
+    private static native boolean nativeCursorInside();
+
+    /** True while a tap reported by {@link #tapCursor} has not reached the engine yet. */
+    static boolean tapPending() {
+        return bound && nativeTapPending();
+    }
+
+    private static native boolean nativeTapPending();
 
     private static native void nativeTapCursor(int offset);
 

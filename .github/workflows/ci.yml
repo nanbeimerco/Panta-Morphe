@@ -34,10 +34,10 @@ jobs:
         run: |
           mkdir -p patches/src/main/resources/panta/libs/arm64-v8a
           curl -fsSL -o patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so \
-            "https://github.com/${{ github.repository }}/releases/download/native-libs-v2/libmozkey.so"
+            "https://github.com/${{ github.repository }}/releases/download/native-libs-v3/libmozkey.so"
           curl -fsSL -o patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so \
-            "https://github.com/${{ github.repository }}/releases/download/native-libs-v2/libzenz.so"
-          echo "856a939ff45967b529e47babe33c06a2f4fd84711b7d0573e4a83c0afebd6a72  patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so" | sha256sum -c -
+            "https://github.com/${{ github.repository }}/releases/download/native-libs-v3/libzenz.so"
+          echo "b2da46c645006752e6852a0999078c8b64e58dae84e9d2f4c6153a0f5abe7905  patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so" | sha256sum -c -
           echo "f21fb20708f5d52dfa4aacc37d141422325611a48d6be8595ee8563588419c4f  patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so" | sha256sum -c -
 
       - name: Build .mpp and run tests

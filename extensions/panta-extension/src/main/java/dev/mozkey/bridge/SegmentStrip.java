@@ -126,10 +126,12 @@ public final class SegmentStrip {
     /** Called at the end of Gboard's onComputeInsets: place the strip above the keyboard. */
     public static void fixInsets(InputMethodService ims, InputMethodService.Insets insets) {
         try {
-            if (strip == null || wrapper == null || strip.getParent() != wrapper || !wrapper.isAttachedToWindow()) return;
+            if (strip == null || wrapper == null || !wrapper.isAttachedToWindow()) return;
             int[] loc = new int[2];
             wrapper.getLocationInWindow(loc);
             int keyboardTop = insets.contentTopInsets;
+            if (strip.getParent() != wrapper && keyboardTop < loc[1] + wrapper.getHeight() - 2) restoreStrip();
+            if (placeFloating(insets, loc, keyboardTop)) return;
             int header = hideCandidates ? findHeaderHeight(keyboardTop) : 0;
             if (keyboardTop - loc[1] != keyboardTopInView) {
                 keyboardTopInView = keyboardTop - loc[1];
@@ -173,6 +175,326 @@ public final class SegmentStrip {
         } catch (Throwable t) {
             Log.e(TAG, "fixInsets", t);
         }
+    }
+
+    /** Width of the floating keyboard the strip sits on, or 0 when the keyboard is docked. */
+    private static int floatingWidth;
+    private static Rect lastStripArea;  // what the floating strip added to the touchable region
+    private static String lastFloatTrace = "";
+
+    /**
+     * Gboard's floating keyboard leaves the app its whole window (the insets end at the bottom),
+     * so the strip, placed above the insets, was off screen. Find where the keyboard is drawn and
+     * put the strip on its top edge, as wide as it. False when the keyboard is docked.
+     */
+    private static boolean placeFloating(InputMethodService.Insets insets, int[] loc, int keyboardTop) {
+        Context ctx = wrapper.getContext();
+        // Floating, Gboard gives the app its whole window and lets touches through everywhere
+        // but on the keyboard: its touchable region is where the keyboard is drawn (the views
+        // keep their docked places). Leave out what the strip added to it last time.
+        boolean open = keyboardTop >= loc[1] + wrapper.getHeight() - 2
+            && insets.touchableInsets == InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+            && gboardView != null && gboardView.getVisibility() == View.VISIBLE;
+        Rect kb = null;
+        if (open) {
+            Region r = new Region(insets.touchableRegion);
+            if (lastStripArea != null) r.op(lastStripArea, Region.Op.DIFFERENCE);
+            if (!r.isEmpty()) kb = r.getBounds();
+        }
+        boolean floating = kb != null && kb.width() > dp(ctx, 100) && kb.height() > dp(ctx, 100);
+        // Not found here: the keys may float in a window of their own (placed from there).
+        // Gboard's views move to the floating place after this, sometimes in another window:
+        // watch every window of the process (this one too) as it draws, and place from there.
+        boolean atBottom = keyboardTop >= loc[1] + wrapper.getHeight() - 2;
+        watchRoots(atBottom && !floating);
+        if (atBottom && !floating) {
+            if (floatHost == wrapper.getRootView() && !floatArea.isEmpty()
+                    && strip.getVisibility() == View.VISIBLE) {
+                if (insets.touchableInsets == InputMethodService.Insets.TOUCHABLE_INSETS_REGION) {
+                    insets.touchableRegion.op(floatArea, Region.Op.UNION);
+                }
+            }
+            return true;
+        }
+        String t = "strip float=" + floating + " kb=" + kb + " insetTop=" + keyboardTop + " wrapper="
+            + loc[0] + "," + loc[1] + "+" + wrapper.getWidth() + "x" + wrapper.getHeight()
+            + " touch=" + insets.touchableInsets;
+        if (!t.equals(lastFloatTrace)) {
+            lastFloatTrace = t;
+            MozkeyBridge.trace(t);
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) strip.getLayoutParams();
+        if (!floating) {
+            lastStripArea = null;
+            if (floatingWidth != 0) {  // docked again
+                floatingWidth = 0;
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                strip.setLayoutParams(lp);
+                strip.setTranslationX(0);
+                main.post(SegmentStrip::render);
+            }
+            return false;
+        }
+        if (floatingWidth != kb.width()) {
+            floatingWidth = kb.width();
+            lp.width = kb.width();
+            lp.gravity = Gravity.TOP | Gravity.START;
+            strip.setLayoutParams(lp);
+            main.post(SegmentStrip::render);
+        }
+        strip.setTranslationX(kb.left - loc[0]);
+        if (kb.top - loc[1] != keyboardTopInView) {
+            keyboardTopInView = kb.top - loc[1];
+            scheduleSample(0);
+        }
+        if (headerHeight != 0) {  // the strip stays above the floating keyboard's own rows
+            headerHeight = 0;
+            main.post(SegmentStrip::render);
+        }
+        int top = kb.top - stripHeight;
+        if (top < loc[1]) top = kb.bottom;  // no room above: under the keyboard
+        highTop = lowTop = top - loc[1];
+        bandOn = false;
+        applyRaise();
+        Rect area = new Rect(kb.left, top, kb.right, top + stripHeight);
+        lastStripArea = new Rect(area);
+        if (insets.touchableInsets == InputMethodService.Insets.TOUCHABLE_INSETS_REGION) {
+            insets.touchableRegion.op(area, Region.Op.UNION);
+        } else {
+            insets.touchableRegion.set(kb);
+            insets.touchableRegion.op(area, Region.Op.UNION);
+            insets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION;
+        }
+        return true;
+    }
+
+    // ---- floating keyboard in a window of its own
+    // Floating, Gboard hides the IME window's keyboard and draws the keys in another
+    // full-screen window of this process. The strip moves into that window, above the keys.
+
+    private static final java.util.Map<View, android.view.ViewTreeObserver.OnPreDrawListener> watched =
+        new java.util.HashMap<>();
+    private static View floatHost;  // the window the strip was moved into, or null
+    private static final Rect floatSeen = new Rect();
+    private static final java.util.Map<View, String> lastRows = new java.util.HashMap<>();
+    private static String lastWindowsTrace = "";
+
+    @SuppressWarnings("unchecked")
+    private static List<View> processRoots() {
+        try {
+            Class<?> g = Class.forName("android.view.WindowManagerGlobal");
+            Object wmg = g.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field f = g.getDeclaredField("mViews");
+            f.setAccessible(true);
+            Object lock = null;
+            try {
+                java.lang.reflect.Field lf = g.getDeclaredField("mLock");
+                lf.setAccessible(true);
+                lock = lf.get(wmg);
+            } catch (Throwable ignored) {}
+            if (lock != null) {
+                synchronized (lock) { return new ArrayList<>((List<View>) f.get(wmg)); }
+            }
+            return new ArrayList<>((List<View>) f.get(wmg));
+        } catch (Throwable t) {
+            MozkeyBridge.trace("strip windows failed " + t);
+            return new ArrayList<>();
+        }
+    }
+
+    /** Watches this process's other windows for the floating keys (on = the keyboard floats). */
+    private static void watchRoots(boolean on) {
+        View own = wrapper != null ? wrapper.getRootView() : null;
+        List<View> roots = on ? processRoots() : new ArrayList<>();
+        StringBuilder b = new StringBuilder("strip windows");
+        int[] p = new int[2];
+        java.util.Set<View> keep = new java.util.HashSet<>();
+        for (View r : roots) {
+            if (r == null) continue;
+            r.getLocationOnScreen(p);
+            b.append(" | ").append(r.getClass().getSimpleName()).append(" vis=").append(r.getVisibility())
+                .append(" scr=").append(p[0]).append(',').append(p[1]).append(' ')
+                .append(r.getWidth()).append('x').append(r.getHeight()).append(r == own ? "(own)" : "");
+            if (!(r instanceof ViewGroup)) continue;
+            keep.add(r);
+            if (!watched.containsKey(r)) {
+                final View root = r;
+                android.view.ViewTreeObserver.OnPreDrawListener l = () -> {
+                    onRootDraw(root);
+                    return true;
+                };
+                watched.put(r, l);
+                r.getViewTreeObserver().addOnPreDrawListener(l);
+                onRootDraw(r);
+            }
+        }
+        for (java.util.Iterator<java.util.Map.Entry<View, android.view.ViewTreeObserver.OnPreDrawListener>> it =
+                 watched.entrySet().iterator(); it.hasNext(); ) {
+            java.util.Map.Entry<View, android.view.ViewTreeObserver.OnPreDrawListener> e = it.next();
+            if (keep.contains(e.getKey())) continue;
+            try { e.getKey().getViewTreeObserver().removeOnPreDrawListener(e.getValue()); } catch (Throwable ignored) {}
+            it.remove();
+        }
+        if (on) {
+            String t = b.toString();
+            if (!t.equals(lastWindowsTrace)) {
+                lastWindowsTrace = t;
+                MozkeyBridge.trace(t);
+            }
+        } else {
+            restoreStrip();
+        }
+    }
+
+    private static void onRootDraw(View root) {
+        try {
+            if (watched.isEmpty() || strip == null) return;
+            Rect k = rootKeyboardOnScreen(root);
+            String kt = String.valueOf(k);
+            if (!kt.equals(lastRows.get(root))) {
+                lastRows.put(root, kt);
+                MozkeyBridge.trace("strip float rows " + root.getClass().getSimpleName()
+                    + (root == wrapper.getRootView() ? "(own)" : "") + " k=" + kt);
+            }
+            // Full width: still the docked layout (before Gboard moves the keys), not floating.
+            if (k == null || k.width() >= wrapper.getWidth() - 2) return;
+            // Placed again when the keys move, or when the strip's height changes (lines).
+            if (root == floatHost && k.equals(floatSeen) && stripHeight == placedHeight) return;
+            floatSeen.set(k);
+            placedHeight = stripHeight;
+            placeIn((ViewGroup) root, k);
+        } catch (Throwable t) {
+            MozkeyBridge.trace("strip float place failed " + t);
+        }
+    }
+
+    /** Puts the strip into floating window [host], above the keys at [kb] (screen). */
+    private static void placeIn(ViewGroup host, Rect kb) {
+        if (host == wrapper.getRootView()) {
+            // The keys float inside the IME window: the strip stays in the wrapper, moved over
+            // them, and the insets (fixInsets) make it touchable.
+            restoreStrip();
+            floatHost = host;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) strip.getLayoutParams();
+            if (lp.width != kb.width()) {
+                lp.width = kb.width();
+                lp.gravity = Gravity.TOP | Gravity.START;
+                strip.setLayoutParams(lp);
+            }
+            if (floatingWidth != kb.width()) {
+                floatingWidth = kb.width();
+                main.post(SegmentStrip::render);
+            }
+            int[] w = new int[2];
+            wrapper.getLocationOnScreen(w);
+            int[] inWin = new int[2];
+            wrapper.getLocationInWindow(inWin);
+            int left = kb.left - w[0];
+            int gap = dp(strip.getContext(), FLOAT_GAP_DP);
+            int top = kb.top - stripHeight - gap - w[1];
+            if (top < 0) top = kb.bottom + gap - w[1];
+            if (kb.top - w[1] != keyboardTopInView || left != sampleX0) {
+                keyboardTopInView = kb.top - w[1];
+                sampleX0 = left;
+                sampleX1 = left + kb.width();
+                scheduleSample(0);
+            }
+            strip.setTranslationX(left);
+            headerHeight = 0;
+            highTop = lowTop = top;
+            bandOn = false;
+            applyRaise();
+            floatArea.set(left + inWin[0], top + inWin[1], left + inWin[0] + kb.width(), top + inWin[1] + stripHeight);
+            wrapper.requestLayout();  // new insets with the strip touchable
+            return;
+        }
+        if (strip.getParent() != host) {
+            ViewParent old = strip.getParent();
+            if (old instanceof ViewGroup) ((ViewGroup) old).removeView(strip);
+            host.addView(strip, new FrameLayout.LayoutParams(kb.width(), stripHeight, Gravity.TOP | Gravity.START));
+            floatHost = host;
+            MozkeyBridge.trace("strip moved into floating window kb=" + kb);
+        } else if (strip.getLayoutParams().width != kb.width()) {
+            strip.getLayoutParams().width = kb.width();
+            strip.requestLayout();
+        }
+        if (floatingWidth != kb.width()) {
+            floatingWidth = kb.width();
+            main.post(SegmentStrip::render);
+        }
+        int[] p = new int[2];
+        host.getLocationOnScreen(p);
+        strip.setTranslationX(kb.left - p[0]);
+        int top = kb.top - stripHeight - p[1];
+        if (top < 0) top = kb.bottom - p[1];
+        headerHeight = 0;
+        highTop = lowTop = top;
+        bandOn = false;
+        applyRaise();
+    }
+
+    private static final Rect floatArea = new Rect();   // the strip over keys floating in the IME window
+    private static final float FLOAT_RADIUS_DP = 18;     // Gboard's floating keyboard corners (measured)
+    private static final float FLOAT_GAP_DP = 6;
+    private static int sampleX0 = -1, sampleX1 = -1;
+    private static int placedHeight = -1;  // the strip's height when last placed over floating keys     // the floating keyboard's columns in the view
+
+    /** Back into the IME window (docked again). */
+    private static void restoreStrip() {
+        if (strip == null || wrapper == null) return;
+        if (strip.getParent() == wrapper) {
+            if (floatHost != null && floatHost == wrapper.getRootView() && !watched.containsKey(floatHost)) {
+                // Docked again after floating inside the IME window.
+                floatHost = null;
+                floatArea.setEmpty();
+                floatSeen.setEmpty();
+                sampleX0 = sampleX1 = -1;
+                keyboardTopInView = -1;  // docked insets set it again and sample the colors
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) strip.getLayoutParams();
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                strip.setLayoutParams(lp);
+                strip.setTranslationX(0);
+                floatingWidth = 0;
+                main.post(SegmentStrip::render);
+            }
+            return;
+        }
+        ViewParent old = strip.getParent();
+        if (old instanceof ViewGroup) ((ViewGroup) old).removeView(strip);
+        wrapper.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
+        strip.setTranslationX(0);
+        floatHost = null;
+        floatSeen.setEmpty();
+        floatingWidth = 0;
+        main.post(SegmentStrip::render);
+        MozkeyBridge.trace("strip back in IME window");
+    }
+
+    /** Where the keyboard rows inside [root] are on screen, or null if it shows none. */
+    private static Rect rootKeyboardOnScreen(View root) {
+        if (root == null || !root.isAttachedToWindow() || root.getVisibility() != View.VISIBLE) return null;
+        Rect rows = null;
+        java.util.ArrayDeque<View> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        int[] p = new int[2];
+        while (!todo.isEmpty()) {
+            View v = todo.poll();
+            if (v == strip || v == band) continue;
+            if (v.getVisibility() != View.VISIBLE || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
+            String name = v.getClass().getSimpleName();
+            if (name.equals("KeyboardViewHolder") || name.equals("SoftKeyboardView")
+                    || name.equals("KeyboardHolder")) {
+                v.getLocationOnScreen(p);
+                Rect r = new Rect(p[0], p[1], p[0] + v.getWidth(), p[1] + v.getHeight());
+                if (rows == null) rows = r; else rows.union(r);
+                continue;
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) todo.add(g.getChildAt(i));
+            }
+        }
+        return rows;
     }
 
     /**
@@ -222,8 +544,14 @@ public final class SegmentStrip {
     private static void applyRaise() {
         if (strip == null || lowTop < 0) return;
         strip.setTranslationY(lowTop + (highTop - lowTop) * raise);
-        boolean show = tempAscii || !segments.isEmpty() || !hideCandidates || headerHeight == 0;
-        strip.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        // Over floating keys the strip is a card of its own: shown only with something in it.
+        boolean show = tempAscii || !segments.isEmpty()
+            || (floatingWidth == 0 && (!hideCandidates || headerHeight == 0));
+        int vis = show ? View.VISIBLE : View.INVISIBLE;
+        if (strip.getVisibility() != vis) {
+            strip.setVisibility(vis);
+            if (floatingWidth > 0 && wrapper != null) wrapper.requestLayout();  // touchable or not
+        }
         if (band != null) {
             // Only a gap above the header row needs filling; below the keyboard's top is
             // Gboard's own emoji row, which stays visible.
@@ -326,21 +654,35 @@ public final class SegmentStrip {
     private static void scheduleCallback() {
         int delay = MozkeyBridge.takeCallbackDelay();
         if (delay < 0) return;
+        long now = SystemClock.uptimeMillis();
+        long due = now + Math.max(0, delay);
+        // Live conversion delay counts from the first key not converted yet, not from the last
+        // one: a key typed while a callback is waiting does not push it back. The bridge runs
+        // the engine's latest request, so what was typed since is converted too.
+        if (callbackDue > now && callbackDue <= due) return;
+        callbackDue = due;
         main.removeCallbacksAndMessages(CALLBACK_TOKEN);
         main.postAtTime(() -> {
+            callbackDue = 0;
             if (service == null) return;
             // Zenz corrects a sentence typed to its end: not while the cursor is inside it
             // (a poke there would also move the cursor the user just put there).
-            if (MozkeyBridge.displayCursor() >= 0) return;
+            boolean inside = MozkeyBridge.cursorInside();
+            MozkeyBridge.trace("callback due delay=" + delay + " inside=" + inside
+                + " displayCursor=" + MozkeyBridge.displayCursor());
+            if (inside) return;
             MozkeyBridge.requestCallback(true);
-            if (!SoftCommit.pokeCursor(service, Integer.MAX_VALUE / 2)) {
+            if (!SoftCommit.pokeEnd(service)) {
+                MozkeyBridge.trace("callback poke failed");
                 MozkeyBridge.requestCallback(false);
                 return;
             }
             // The answer may change nothing on screen (no refresh): look for the next request.
             main.postAtTime(SegmentStrip::scheduleCallback, CALLBACK_TOKEN, SystemClock.uptimeMillis() + 80);
-        }, CALLBACK_TOKEN, SystemClock.uptimeMillis() + Math.max(0, delay));
+        }, CALLBACK_TOKEN, due);
     }
+
+    private static long callbackDue;  // when the waiting engine callback runs (0: none)
 
     private static void analyze(int gen) {
         if (segments.isEmpty()) return;
@@ -378,11 +720,28 @@ public final class SegmentStrip {
         return analyzed() && !chosen.contains(i) && gaps.get(i) < LOW_GAP;
     }
 
-    /** Focus segment [i] in Gboard, which then lists its candidates in its own bar. */
+    private static int lastTapIndex = -1;
+    private static long lastTapAt;
+    private static final long DOUBLE_TAP_MS = 350;
+
+    /**
+     * Focus segment [i] in Gboard, which then lists its candidates in its own bar. A second tap
+     * on the same segment soon after puts the cursor at its end instead.
+     */
     private static void onSegmentTapped(int i) {
         if (service == null || i < 0 || i >= segments.size()) return;
         int offset = 0;
         for (int k = 0; k < i; k++) offset += segments.get(k)[0].length();
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean twice = i == lastTapIndex && now - lastTapAt < DOUBLE_TAP_MS;
+        lastTapIndex = twice ? -1 : i;
+        lastTapAt = now;
+        if (twice) {
+            MozkeyBridge.requestFocus(-1);
+            MozkeyBridge.requestCursorEnd(i);
+            if (!SoftCommit.pokeCursor(service, offset)) MozkeyBridge.requestCursorEnd(-1);
+            return;
+        }
         MozkeyBridge.requestFocus(i);
         if (!SoftCommit.pokeCursor(service, offset)) MozkeyBridge.requestFocus(-1);
     }
@@ -485,7 +844,9 @@ public final class SegmentStrip {
      * commonest other color below it. Works for any theme, Material You and pictures included.
      */
     private static int[] sampleKeyboard() {
-        View v = gboardView;
+        // Floating: the keys may lie outside Gboard's view; draw the whole window (it starts
+        // where the wrapper does).
+        View v = sampleX0 >= 0 && floatHost != null ? floatHost : gboardView;
         if (v == null || keyboardTopInView < 0 || !v.isAttachedToWindow()) return null;
         int w = v.getWidth(), h = v.getHeight();
         if (w <= 0 || h <= keyboardTopInView) return null;
@@ -500,9 +861,12 @@ public final class SegmentStrip {
             Context ctx = v.getContext();
             int top = Math.round(keyboardTopInView * s);
             int header = Math.round((headerHeight > 0 ? Math.min(headerHeight, dp(ctx, 72)) : dp(ctx, 44)) * s);
-            int bg = commonest(b, top + 1, Math.min(bh, top + header - 1), 0, false);
+            int x0 = sampleX0 >= 0 ? Math.round(sampleX0 * s) : 0;
+            int x1 = sampleX0 >= 0 ? Math.min(bw, Math.round(sampleX1 * s)) : bw;
+            int bottom = sampleX0 >= 0 ? Math.min(bh, top + Math.round(dp(ctx, 260) * s)) : bh;
+            int bg = commonest(b, top + 1, Math.min(bh, top + header - 1), 0, false, x0, x1);
             if (bg == 0) return null;
-            int key = commonest(b, Math.min(bh, top + header + 1), bh, bg, true);
+            int key = commonest(b, Math.min(bh, top + header + 1), bottom, bg, true, x0, x1);
             return new int[] {bg, key};
         } catch (Throwable t) {
             Log.w(TAG, "keyboard colors", t);
@@ -513,11 +877,11 @@ public final class SegmentStrip {
     }
 
     /** The commonest opaque color in rows [y0, y1); [exclude]: skip colors close to [other]. */
-    private static int commonest(Bitmap b, int y0, int y1, int other, boolean exclude) {
+    private static int commonest(Bitmap b, int y0, int y1, int other, boolean exclude, int x0, int x1) {
         java.util.HashMap<Integer, int[]> count = new java.util.HashMap<>();
         int best = 0, bestN = 0;
         for (int y = Math.max(0, y0); y < y1; y++) {
-            for (int x = 0; x < b.getWidth(); x += 2) {
+            for (int x = Math.max(0, x0); x < Math.min(x1, b.getWidth()); x += 2) {
                 int p = b.getPixel(x, y);
                 if ((p >>> 24) < 0xF0) continue;
                 if (exclude && distance(p, other) < 20) continue;
@@ -686,7 +1050,7 @@ public final class SegmentStrip {
     private static void fitLines(Context ctx, boolean multi, int focused) {
         int want = 1;
         if (multi && wrapper != null && wrapper.getWidth() > 0) {
-            int avail = wrapper.getWidth() - strip.getPaddingLeft() - strip.getPaddingRight() - dp(ctx, 48 + 6);
+            int avail = (floatingWidth > 0 ? floatingWidth : wrapper.getWidth()) - strip.getPaddingLeft() - strip.getPaddingRight() - dp(ctx, 48 + 6);
             want = Math.min(maxLines, flow.countLines(avail));
         }
         int margin = maxLines == 1 && chipHeight < dp(ctx, 48) ? dp(ctx, 4) : dp(ctx, 8);
@@ -787,7 +1151,17 @@ public final class SegmentStrip {
             chipH = Math.max(dp(ctx, 40), Math.min(dp(ctx, 48), coverHeight - dp(ctx, 4)));
         }
         chipHeight = chipH;
-        strip.setBackgroundColor(bg);
+        if (floatingWidth > 0) {
+            // Over a floating keyboard: a card of its own, rounded like it.
+            GradientDrawable card = new GradientDrawable();
+            card.setColor(bg);
+            card.setCornerRadius(dp(ctx, FLOAT_RADIUS_DP));
+            strip.setBackground(card);
+            strip.setClipToOutline(true);
+        } else {
+            strip.setBackgroundColor(bg);
+            strip.setClipToOutline(false);
+        }
         if (band != null) band.setBackgroundColor(bg);
         segRow.removeAllViews();
         flow.removeAllViews();
