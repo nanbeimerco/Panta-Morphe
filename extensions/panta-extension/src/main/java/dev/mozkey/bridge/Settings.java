@@ -22,6 +22,13 @@ final class Settings {
     static final String BRACKET_CURSOR = "bridge.bracket_cursor";
     static final String HALFWIDTH_ALNUM = "bridge.halfwidth_alnum";
     static final String COMMIT_CONVERTED = "bridge.commit_converted";
+    /** Not a Mozc config field: Space in an open sentence (mozcjni.cc, SpaceCommitsOn). */
+    static final String SPACE = "bridge.space";
+    static final String SPACE_CANDIDATE = "candidate";
+    static final String SPACE_HALF = "half";
+    static final String SPACE_MODE = "mode";
+    static final String SPACE_MATCH = "match";
+    static final String SPACE_FULL = "full";
 
     enum Kind { BOOL, CHOICE, FLAGS }
 
@@ -99,6 +106,10 @@ final class Settings {
         choice(conv, "live_conversion_delay_msec", "ライブ変換の遅延", "0",
             a("0", "100", "200", "300", "500", "750", "1000", "1500", "2000", "3000"),
             a("なし（すぐ変換）", "0.1秒", "0.2秒", "0.3秒", "0.5秒", "0.75秒", "1秒", "1.5秒", "2秒", "3秒"));
+        choice(conv, SPACE, "スペースキー", SPACE_MODE,
+            a(SPACE_CANDIDATE, SPACE_HALF, SPACE_MODE, SPACE_MATCH, SPACE_FULL),
+            a("候補を切り替える", "常に半角スペース", "入力モードに合わせる（日本語は全角、英語・記号は半角）",
+                "直前の文字に合わせる（英数字の後は半角）", "常に全角スペース"));
         bool(conv, COMMIT_CONVERTED, "確定するときは変換してから",
             "遅延の途中でエンターや✓を押しても、ひらがなのままではなく変換した文字で確定します", true);
         choice(conv, "punctuation_method", "句読点", "TOUTEN_KUTEN",
@@ -179,6 +190,11 @@ final class Settings {
     static boolean bool(Context ctx, String key, boolean def) {
         Object v = prefs(ctx).getAll().get(key);
         return v == null ? def : Boolean.parseBoolean(v.toString());
+    }
+
+    static String string(Context ctx, String key, String def) {
+        Object v = prefs(ctx).getAll().get(key);
+        return v == null ? def : v.toString();
     }
 
     static int integer(Context ctx, String key, int def) {

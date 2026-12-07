@@ -224,6 +224,30 @@ public final class MozkeyBridge {
 
     private static native boolean nativeTakeEnterCommit();
 
+    /** True once after Space fixed a sentence (Settings.SPACE): the space is still to be typed. */
+    static boolean takeSpaceCommit() {
+        if (!bound) return false;
+        try {
+            return nativeTakeSpaceCommit();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static native boolean nativeTakeSpaceCommit();
+
+    /** The engine's input mode as Gboard last saw it (commands.proto CompositionMode; -1: unknown). */
+    static int inputMode() {
+        if (!bound) return -1;
+        try {
+            return nativeInputMode();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static native int nativeInputMode();
+
     /** Current sentence: per segment "value TAB reading TAB focused". */
     static String segments() {
         return bound ? utf8(nativeSegments()) : "";

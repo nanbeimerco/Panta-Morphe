@@ -1,8 +1,8 @@
 # Third-Party Notices
 
 Panta-Morphe is an unofficial Morphe patch source for Google Keyboard (Gboard)
-that combines PixelBoard patches with the Mozkey Japanese IME engine and Zenz
-neural conversion support.
+that combines PixelBoard patches with the Mozkey Japanese IME engine, Zenz
+neural conversion support and Sumire glide typing.
 
 - This project is **not** affiliated with, endorsed by, or supported by Google LLC.
 - **No Google/Gboard APK binaries or proprietary assets are distributed in this
@@ -193,7 +193,43 @@ SOFTWARE.
 
 ---
 
-## 5. Lucide Icons
+## 5. Sumire glide engine (`libsumire.so`, `sumire_glide_v1.sgm`, `sumire_kana_v1.slm`)
+
+- **Project**: JapaneseKeyboard by Kazuma Naka (`KazumaProject`)
+- **Repository**: https://github.com/KazumaProject/JapaneseKeyboard
+- **License**: MIT License (the repository's license; the glide models ship in its `app/src/main/assets/glide/`)
+- **Indication of Changes**: `libsumire.so` is built from the repository's Sumire C++ sources with a JNI
+  binding for Panta, a greedy key-path read alongside the beam search and a longer frame limit
+  (400 frames instead of 160). The models are redistributed unmodified.
+- **Privacy Note**: Glide decoding runs entirely on-device; the touch path is not sent anywhere.
+
+```text
+MIT License
+
+Copyright (c) 2024 Kazuma Naka
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 6. Lucide Icons
 
 - **Project**: Lucide (https://lucide.dev)
 - **License**: ISC License
@@ -219,7 +255,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-## 6. Build & Patching Tooling Dependencies
+## 7. Build & Patching Tooling Dependencies
 
 - **Morphe (`app.morphe.patches` / `morphe-patcher`)**: https://github.com/MorpheApp — GNU General Public License v3.0
 - **Google Gson (`com.google.code.gson:gson`)**: https://github.com/google/gson — Apache License 2.0

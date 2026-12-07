@@ -115,6 +115,7 @@ public final class SegmentStrip {
                 : new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             wrapper.addView(band, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
             wrapper.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
+            Glide.attach((Glide.Frame) wrapper, gboardView);
             Log.i(TAG, "segment strip attached");
             return wrapper;
         } catch (Throwable t) {
@@ -545,7 +546,7 @@ public final class SegmentStrip {
         if (strip == null || lowTop < 0) return;
         strip.setTranslationY(lowTop + (highTop - lowTop) * raise);
         // Over floating keys the strip is a card of its own: shown only with something in it.
-        boolean show = tempAscii || !segments.isEmpty()
+        boolean show = tempAscii || !segments.isEmpty() || glidePreview != null
             || (floatingWidth == 0 && (!hideCandidates || headerHeight == 0));
         int vis = show ? View.VISIBLE : View.INVISIBLE;
         if (strip.getVisibility() != vis) {
@@ -921,6 +922,23 @@ public final class SegmentStrip {
         {0xFF070B18, 0xFF151D36, 0xFFF7BB25},  // Science Ink
     };
 
+    /** For the glide's drawing: the strip's palette, Gboard's top in the wrapper, its header row. */
+    static int[] colors(Context ctx) {
+        return palette(ctx);
+    }
+
+    static int mixColor(int a, int b, float t) {
+        return mix(a, b, t);
+    }
+
+    static int keyboardTop() {
+        return floatingWidth != 0 || floatHost != null ? -1 : keyboardTopInView;
+    }
+
+    static int header() {
+        return headerHeight;
+    }
+
     /** The strip's colors: {background, chip, text, unsure chip, unsure text, accent}. */
     private static int[] palette(Context ctx) {
         int[] k = keyboardColors;
@@ -992,7 +1010,7 @@ public final class SegmentStrip {
         loadSettings(ctx);
         raised = !hideCandidates;
         raise = raised ? 1f : 0f;
-        wrapper = new FrameLayout(ctx);
+        wrapper = new Glide.Frame(ctx);
         band = new View(ctx);
         band.setVisibility(View.GONE);
         wrapper.setClipChildren(false);
@@ -1165,6 +1183,10 @@ public final class SegmentStrip {
         if (band != null) band.setBackgroundColor(bg);
         segRow.removeAllViews();
         flow.removeAllViews();
+        if (glidePreview != null) {
+            renderGlidePreview(ctx, text);
+            return;
+        }
         boolean multi = maxLines > 1;
         segScroll.setVisibility(multi ? View.GONE : View.VISIBLE);
         flowScroll.setVisibility(multi ? View.VISIBLE : View.GONE);
@@ -1219,6 +1241,33 @@ public final class SegmentStrip {
             kanaButton.setLayoutParams(lp);
             kanaButton.setVisibility(tempAscii || !segments.isEmpty() ? View.VISIBLE : View.GONE);
         }
+    }
+
+    /** While a glide is drawn: the reading a release would type, faint, from the left edge. */
+    private static String glidePreview;
+
+    static void glidePreview(String reading) {
+        String r = reading == null ? null : reading;
+        if (r != null && r.equals(glidePreview)) return;
+        glidePreview = r;
+        render();
+    }
+
+    private static void renderGlidePreview(Context ctx, int text) {
+        segScroll.setVisibility(View.VISIBLE);
+        flowScroll.setVisibility(View.GONE);
+        if (kanaButton != null) kanaButton.setVisibility(View.GONE);
+        applyRaise();
+        TextView t = new TextView(ctx);
+        t.setText(glidePreview.isEmpty() ? "…" : glidePreview);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        t.setTextColor((text & 0xFFFFFF) | 0x8C000000);  // faint: what a release would type
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        t.setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0);
+        segRow.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        segScroll.post(() -> segScroll.fullScroll(View.FOCUS_RIGHT));
     }
 
     private static int fold(int c) {
