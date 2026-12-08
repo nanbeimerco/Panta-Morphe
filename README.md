@@ -11,7 +11,7 @@
 ## 主な特徴
 
 - **PixelBoard の全機能**: AI Writing Tools、Advanced Voice Typing（Rambler）、Material 3 Expressive、拡張クリップボード履歴、署名チェックバイパス
-- **Mozkey + Zenz 日本語変換エンジン**: ライブ変換・文節編集バー（SegmentStrip）・SoftCommit・端末内 Zenz ニューラル変換（`llama.cpp`）
+- **Mozkey + Zenz 日本語変換エンジン**: ライブ変換・文節編集バー（SegmentStrip：区切りのタップで結合、ドラッグで移動、＋で追加）・SoftCommit・端末内 Zenz ニューラル変換（`llama.cpp`）
 - **グライド入力（Sumire）**: ローマ字 QWERTY をなぞって日本語を入力（[KazumaProject/JapaneseKeyboard](https://github.com/KazumaProject/JapaneseKeyboard) の Sumire エンジン、端末内で動作）。Gboard の「グライド入力」「グライド軌跡」の設定に従います。候補は Mozc の変換コストで選び直します（Mozkey 設定 > グライド入力 でオフにできます）
 - **軽量なパッチ本体（約 9 MB）**:
   - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so` / `libsumire.so`）は `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）。グライド用モデル（約 3.3 MB）は APK 内 `assets/mozkey/glide/` に同梱
@@ -59,7 +59,7 @@
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v5](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v5) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v6](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v6) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so

@@ -326,6 +326,31 @@ public final class MozkeyBridge {
 
     private static native void nativeRequestResize(int index, int amount);
 
+    /**
+     * Segment the sentence as given, on the next poke: lines "flag TAB reading TAB value".
+     * F: a segment the user set (Mozc picks its value); K: kept as it is; A: Mozc segments it.
+     */
+    static void requestSegments(String spec) {
+        if (bound) nativeRequestSegments(spec == null ? null : spec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static native void nativeRequestSegments(byte[] spec);
+
+    /**
+     * Kanji runs' readings split over their kanji: lines "kanji TAB reading" in, one line out
+     * each: the pieces' reading lengths ("2,2"), or empty when the run cannot be split.
+     */
+    static String kanjiSplit(String text) {
+        if (!bound) return "";
+        try {
+            return utf8(nativeKanjiSplit(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
+    private static native byte[] nativeKanjiSplit(byte[] text);
+
     /** True while Shift-English (temporary ASCII) is active inside the sentence. */
     static boolean temporaryAscii() {
         return bound && nativeTemporaryAscii();
