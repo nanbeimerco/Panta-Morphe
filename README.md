@@ -16,6 +16,7 @@
 - **軽量なパッチ本体（約 9 MB）**:
   - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so` / `libsumire.so`）は `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）。グライド用モデル（約 3.3 MB）は APK 内 `assets/mozkey/glide/` に同梱
   - 重い辞書データ **`mozc.data`（約 19 MB）** と AI モデル **`zenz-v3.2-small-Q5_K_M.gguf`（約 74 MB）** は GitHub Releases（`v1.0.0`）に分離配置し、アプリ内「Mozkey 設定」からワンタップ取得（SHA-256 検証付き）またはローカルファイル（SAF）取り込みが可能
+- **完全オフラインモード（任意）**: `Panta Offline Mode` パッチを選ぶと、インターネット権限そのものを外したキーボードを作れます（既定はオフ。[選び方](#4-任意完全オフラインモードpanta-offline-mode)）
 - **完全共存パッケージ (`dev.mozkey.panta.gboard`)**: 公式 Gboard（`com.google.android.inputmethod.latin`）・本家 PixelBoard・他バージョンの Panta と競合せず共存可能
 - **カスタムテーマ動的生成**: ユーザーの Gboard 内 Blue テーマからパッチ適用時にカスタムブルーテーマ（`Science`）を動的生成
 
@@ -53,7 +54,7 @@
    ```
    （または [GitHub Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/latest) から `Panta-Morphe.mpp` を直接読み込みます）
 2. 「ストレージから選択」で、手順 1 で APKMirror からダウンロードした **Gboard `18.6.3.1002251336-release-arm64-v8a` の単体 `.apk`** を選択します。
-3. 適用したいパッチを選択します（既定で全 7 パッチ ON）：
+3. 適用するパッチを確認します（既定で 7 パッチ ON、`Panta Offline Mode` のみ既定 OFF）：
    - `Advanced Voice Typing`
    - `AI Writing Tools`
    - `Add Gboard Signature Bypass`
@@ -61,6 +62,7 @@
    - `Mozkey Japanese Engine`
    - `Panta Science Theme`
    - `Panta Branding`
+   - `Panta Offline Mode`（既定 OFF・任意。手順 4 を参照）
 4. パッチ適用を実行し、生成された APK を端末にインストールします。
 
 ### 3. 初回セットアップ（辞書・Zenz モデルの導入）
@@ -73,11 +75,28 @@
 > [!NOTE]
 > `mozc.data` 未導入の間も、キーボード自体は Gboard 標準日本語エンジンへ安全にフォールバックして動作します。また、将来のパッチ更新時は同じ Morphe Manager から上書きインストールするだけで、導入済み辞書・Zenz モデル・学習履歴はすべて引き継がれます。
 
+### 4. （任意）完全オフラインモード（Panta Offline Mode）
+外部との通信を一切しないキーボードにしたい場合は、`Panta Offline Mode` パッチを追加で選んでパッチを当てます。
+
+- **仕組み**: アプリからインターネット権限（`android.permission.INTERNET`）を外します。通信は Android が OS のレベルで拒否するので、Gboard・Panta のどのコードからも外部のサーバーに接続できません。
+- **使えなくなる機能**: オンラインの音声入力、GIF・ステッカー検索、翻訳、言語パックのダウンロード、Mozkey 設定からの辞書・モデルのダウンロード。
+- **辞書・Zenz モデルの導入**: ダウンロードの代わりに、あらかじめ [v1.0.0 Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.0.0) から `mozc.data`（と任意で `zenz.gguf`）を端末に保存しておき、Mozkey 設定の「端末のファイルからインポート（SAF）」で取り込みます。日本語変換・Zenz・グライド入力はすべて端末内で動くので、オフラインでもそのまま使えます。
+
+**選び方**（Morphe Manager は既定の「シンプルモード」では推奨パッチをそのまま当て、パッチを選ぶ画面を出しません）:
+1. Morphe Manager の **設定 →「パッチ適用（Patching）」→「エキスパートモード（Expert mode）」** をオンにします。
+2. 手順 2 のとおりパッチを当てる流れに進むと、パッチ選択の画面が出ます。**`Panta Offline Mode` のカードをタップしてオン**にし、ほかの 7 パッチもオンのまま実行します。
+3. 生成された APK を上書きインストールします（辞書・モデル・学習履歴は引き継がれます）。
+
+オフラインモードをやめるときは、`Panta Offline Mode` をオフにしてパッチを当て直し、上書きインストールします（アプリ内の設定では切り替えられません）。
+
+> [!NOTE]
+> Gboard が Google Play 開発者サービス（GMS）に頼んで送る利用状況などは GMS 側の通信で、インターネット権限を外しても止まりません。ただし再署名された Panta からの依頼は、GMS が Google のアプリではないとして受け付けていません（`Caller is restricted` で拒否されることを確認済み）。気になる場合は、Gboard の設定で「使用統計情報を共有」などもオフにしてください。
+
 ---
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v6](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v6) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v7](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v7) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so

@@ -302,7 +302,18 @@ public final class SettingsActivity extends Activity {
         d.show();
     }
 
+    /** Built with the "Panta Offline Mode" patch: no INTERNET permission, no download. */
+    private boolean offline() {
+        return checkSelfPermission(android.Manifest.permission.INTERNET)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     private void startDownload(boolean isZenz) {
+        if (offline()) {
+            Toast.makeText(this, "オフラインモードではダウンロードできません。"
+                + "「端末のファイルからインポート」で入れてください", Toast.LENGTH_LONG).show();
+            return;
+        }
         setBusy(isZenz, true, "ダウンロード準備中...");
         new Thread(() -> {
             try {
