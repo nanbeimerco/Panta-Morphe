@@ -93,6 +93,8 @@
   端末内ニューラルかな漢字変換モデル（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)・重み無改変で再配布）。
 - **[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp)** — Georgi Gerganov & llama.cpp Contributors
   Zenz モデルのローカル推論ランタイム（MIT License）。
+- **[Sumire（KazumaProject/JapaneseKeyboard）](https://github.com/KazumaProject/JapaneseKeyboard)** — **Kazuma Naka** ([@KazumaProject](https://github.com/KazumaProject))
+  グライド入力のデコードエンジン（MIT License / [sumire-glide](https://github.com/KazumaProject/sumire-glide) は Apache-2.0）、グライドモデル [sumire-glide-v1](https://huggingface.co/KazumaNaka/sumire-glide-v1)（Apache-2.0）および読み言語モデル [sumire-glide-ja-synth](https://huggingface.co/datasets/KazumaNaka/sumire-glide-ja-synth)（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)）。モデル2点は無改変で再配布、エンジンは JNI 連携などのため一部改変（詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 - **[Morphe](https://github.com/MorpheApp)** — Morphe Contributors
   Android パッチ適用フレームワークおよびビルドツールチェーン（GPL-3.0）。
 - **[Lucide Icons](https://lucide.dev)** — Lucide Contributors
