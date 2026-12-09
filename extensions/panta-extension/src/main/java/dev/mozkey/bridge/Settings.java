@@ -26,6 +26,11 @@ final class Settings {
     static final String COMMIT_CONVERTED = "bridge.commit_converted";
     /** Not a Mozc config field: Space in an open sentence (mozcjni.cc, SpaceCommitsOn). */
     static final String SPACE = "bridge.space";
+    static final String SPACE_SEGMENT = "bridge.space_segment";
+    /** Meltype automatic Japanese/English detection on QWERTY romaji & hardware keyboard. */
+    static final String MELTYPE_AUTO_DETECT = "bridge.meltype_auto_detect";
+    static final String MELTYPE_AUTO_CANONICAL = "bridge.meltype_auto_canonical";
+    static final String MELTYPE_USE_LEARNING = "bridge.meltype_use_learning";
     /** Glide typing: Sumire's best readings picked again with Mozc's conversion cost (Glide). */
     static final String GLIDE_RERANK = "strip.glide_rerank";
     /** Glide typing, experimental: a glide right after another reads the two together (Glide). */
@@ -131,6 +136,16 @@ final class Settings {
                 "記録したグライドの候補にMozcの変換コストを付けて glide_costs.jsonl に書きます。終わると自動でオフに戻ります", false);
         }
 
+        Section meltype = section("日英自動判別（Meltype）");
+        bool(meltype, MELTYPE_AUTO_DETECT, "日本語と英語を自動で判別する",
+            "QWERTY ローマ字・物理キーボードで google や I want などを自動判別します（12キー・グライド入力には影響しません）", true);
+        bool(meltype, MELTYPE_AUTO_CANONICAL, "固有名詞の大文字・小文字を自動補正",
+            "iphone → iPhone、github → GitHub のように自動で正しい表記にします", true)
+            .dependsOn = MELTYPE_AUTO_DETECT;
+        bool(meltype, MELTYPE_USE_LEARNING, "日英の修正を学習する",
+            "文節バーで英字・かなを切り替えた語を次回から優先します", true)
+            .dependsOn = MELTYPE_AUTO_DETECT;
+
         Section conv = section("変換");
         choice(conv, "live_conversion_min_key_length", "ライブ変換を始める文字数", "2",
             a("1", "2", "3", "4"), a("1文字から", "2文字から", "3文字から", "4文字から"));
@@ -141,6 +156,8 @@ final class Settings {
             a(SPACE_CANDIDATE, SPACE_HALF, SPACE_MODE, SPACE_MATCH, SPACE_FULL),
             a("候補を切り替える", "常に半角スペース", "入力モードに合わせる（日本語は全角、英語・記号は半角）",
                 "直前の文字に合わせる（英数字の後は半角）", "常に全角スペース"));
+        bool(conv, SPACE_SEGMENT, "文節を選んでいるときもスペースで確定",
+            "オフにすると、文節を選んでいる間はスペースで候補を切り替えます（スペースキーが「候補を切り替える」のときは常に切り替え）", true);
         bool(conv, COMMIT_CONVERTED, "確定するときは変換してから",
             "遅延の途中でエンターや✓を押しても、ひらがなのままではなく変換した文字で確定します", true);
         choice(conv, "punctuation_method", "句読点", "TOUTEN_KUTEN",
@@ -256,6 +273,7 @@ final class Settings {
         if (listener != null) return;
         listener = (p, key) -> {
             if (key == null || !key.startsWith("strip.")) MozkeyBridge.setSettings(engineText(app));
+            MeltypeBridge.refreshSettings(app);
             SegmentStrip.onSettingsChanged();
             if (GLIDE_EVAL.equals(key) || GLIDE_EVAL_PAIRS.equals(key)) Glide.onSettingsChanged();
             if (GLIDE_RESCORE.equals(key) && bool(app, GLIDE_RESCORE, false)) GlideLog.rescore(app);

@@ -12,10 +12,11 @@
 
 - **PixelBoard の全機能**: AI Writing Tools、Advanced Voice Typing（Rambler）、Material 3 Expressive、拡張クリップボード履歴、署名チェックバイパス
 - **Mozkey + Zenz 日本語変換エンジン**: ライブ変換・文節編集バー（SegmentStrip：区切りのタップで結合、ドラッグで移動、＋で追加）・SoftCommit・端末内 Zenz ニューラル変換（`llama.cpp`）
-- **グライド入力（Sumire）**: ローマ字 QWERTY をなぞって日本語を入力（[KazumaProject/JapaneseKeyboard](https://github.com/KazumaProject/JapaneseKeyboard) の Sumire エンジン、端末内で動作）。Gboard の「グライド入力」「グライド軌跡」の設定に従います。候補は Mozc の変換コストで選び直します（Mozkey 設定 > グライド入力 でオフにできます）
-- **軽量なパッチ本体（約 9 MB）**:
-  - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so` / `libsumire.so`）は `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）。グライド用モデル（約 3.3 MB）は APK 内 `assets/mozkey/glide/` に同梱
-  - 重い辞書データ **`mozc.data`（約 19 MB）** と AI モデル **`zenz-v3.2-small-Q5_K_M.gguf`（約 74 MB）** は GitHub Releases（`v1.0.0`）に分離配置し、アプリ内「Mozkey 設定」からワンタップ取得（SHA-256 検証付き）またはローカルファイル（SAF）取り込みが可能
+- **グライド入力（Sumire）**: ローマ字 QWERTY をなぞって日本語を入力（[KazumaProject/JapaneseKeyboard](https://github.com/KazumaProject/JapaneseKeyboard) の Sumire エンジン、端末内で動作）。Gboard の「グライド入力」「グライド軌跡」の設定に従います。候補は Mozc の変換コストで選び直します（設定の「日本語入力」> グライド入力 でオフにできます）
+- **日英自動判別（Meltype）**: QWERTY のローマ字入力・物理キーボードで、`google` や `I want` などの英語を自動で判別して英字のまま入力します（[Meltype](https://github.com/yksr-melt/Meltype) の判別処理を移植、端末内で動作）。`iphone → iPhone` のような固有名詞の大文字・小文字の補正と、文節編集バーでの英字・かなの切り替えの学習も行います。12キー・グライド入力には影響しません（設定の「日本語入力」> 日英自動判別 でオフにできます）
+- **軽量なパッチ本体（約 11 MB）**:
+  - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so` / `libsumire.so`）は `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）。グライド用モデル（約 3.3 MB）は APK 内 `assets/mozkey/glide/`、日英自動判別の辞書（約 1.4 MB）は `assets/mozkey/meltype/` に同梱
+  - 重い辞書データ **`mozc.data`（約 19 MB）** と AI モデル **`zenz-v3.2-small-Q5_K_M.gguf`（約 74 MB）** は GitHub Releases（`v1.0.0`）に分離配置し、アプリ内「日本語入力」からワンタップ取得（SHA-256 検証付き）またはローカルファイル（SAF）取り込みが可能
 - **完全オフラインモード（任意）**: `Panta Offline Mode` パッチを選ぶと、インターネット権限そのものを外したキーボードを作れます（既定はオフ。[選び方](#4-任意完全オフラインモードpanta-offline-mode)）
 - **完全共存パッケージ (`dev.mozkey.panta.gboard`)**: 公式 Gboard（`com.google.android.inputmethod.latin`）・本家 PixelBoard・他バージョンの Panta と競合せず共存可能
 - **カスタムテーマ動的生成**: ユーザーの Gboard 内 Blue テーマからパッチ適用時にカスタムブルーテーマ（`Science`）を動的生成
@@ -30,7 +31,7 @@
 - **文が閉じるとき**（書き込まれたテキストはそのまま残ります）:
   - 上段の ✓
   - **エンター**: 文を確定し、同じ 1 回でアプリにもエンターを送ります（複数行の欄では改行、検索・送信ボタンのある欄ではその動作）。未確定文字列を確定するだけの「1 回目のエンター」はありません
-  - スペース（設定「スペースキー」で確定する設定のとき。確定後にスペースを入力）
+  - スペース（設定「スペースキー」で確定する設定のとき。確定後にスペースを入力。文節を選んでいる間も確定します。候補の切り替えにしたいときは「文節を選んでいるときもスペースで確定」をオフに）
   - 文の外をタップ、矢印キーで文の端から外へ出る、別の入力欄やアプリへの切り替え
 - **確定時に変換する**: 「確定するときは変換してから」（既定オン）では、ライブ変換の遅延中にエンターや ✓ を押しても、ひらがなのままではなく変換結果で確定します。
 - **通常の未確定入力に戻る場合**: カーソル位置をアプリが教えてくれない入力欄と、アプリ側から再変換（未確定範囲の指定）が来た場合は、その文だけ通常の Gboard と同じ未確定入力で動きます。
@@ -67,7 +68,7 @@
 
 ### 3. 初回セットアップ（辞書・Zenz モデルの導入）
 1. 端末の「設定」→「キーボード」で **Panta** を有効化します。
-2. Panta の設定画面 → **「Mozkey 設定」** を開きます。
+2. Panta の設定画面 → **「日本語入力」** を開きます。
 3. 最上部の **「データ管理（辞書・AI モデル）」** から以下を導入します：
    - **Mozkey 変換辞書 (`mozc.data`, 約 19 MB)**: 「GitHub Releases からダウンロード」をタップ（または [v1.0.0 Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.0.0) から手動保存したファイルを SAF で選択）
    - **Zenz AI 変換モデル (`zenz.gguf`, 約 74 MB・任意)**: AI 変換補正を使う場合のみ同様にダウンロードまたは SAF で選択
@@ -79,8 +80,8 @@
 外部との通信を一切しないキーボードにしたい場合は、`Panta Offline Mode` パッチを追加で選んでパッチを当てます。
 
 - **仕組み**: アプリからインターネット権限（`android.permission.INTERNET`）を外します。通信は Android が OS のレベルで拒否するので、Gboard・Panta のどのコードからも外部のサーバーに接続できません。
-- **使えなくなる機能**: オンラインの音声入力、GIF・ステッカー検索、翻訳、言語パックのダウンロード、Mozkey 設定からの辞書・モデルのダウンロード。
-- **辞書・Zenz モデルの導入**: ダウンロードの代わりに、あらかじめ [v1.0.0 Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.0.0) から `mozc.data`（と任意で `zenz.gguf`）を端末に保存しておき、Mozkey 設定の「端末のファイルからインポート（SAF）」で取り込みます。日本語変換・Zenz・グライド入力はすべて端末内で動くので、オフラインでもそのまま使えます。
+- **使えなくなる機能**: オンラインの音声入力、GIF・ステッカー検索、翻訳、言語パックのダウンロード、「日本語入力」からの辞書・モデルのダウンロード。
+- **辞書・Zenz モデルの導入**: ダウンロードの代わりに、あらかじめ [v1.0.0 Releases](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.0.0) から `mozc.data`（と任意で `zenz.gguf`）を端末に保存しておき、「日本語入力」の「端末のファイルからインポート（SAF）」で取り込みます。日本語変換・Zenz・グライド入力はすべて端末内で動くので、オフラインでもそのまま使えます。
 
 **選び方**（Morphe Manager は既定の「シンプルモード」では推奨パッチをそのまま当て、パッチを選ぶ画面を出しません）:
 1. Morphe Manager の **設定 →「パッチ適用（Patching）」→「エキスパートモード（Expert mode）」** をオンにします。
@@ -96,7 +97,7 @@
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v7](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v7) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v8](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v8) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so
@@ -132,6 +133,8 @@
   Zenz モデルのローカル推論ランタイム（MIT License）。
 - **[Sumire（KazumaProject/JapaneseKeyboard）](https://github.com/KazumaProject/JapaneseKeyboard)** — **Kazuma Naka** ([@KazumaProject](https://github.com/KazumaProject))
   グライド入力のデコードエンジン（MIT License / [sumire-glide](https://github.com/KazumaProject/sumire-glide) は Apache-2.0）、グライドモデル [sumire-glide-v1](https://huggingface.co/KazumaNaka/sumire-glide-v1)（Apache-2.0）および読み言語モデル [sumire-glide-ja-synth](https://huggingface.co/datasets/KazumaNaka/sumire-glide-ja-synth)（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)）。モデル2点は無改変で再配布、エンジンは JNI 連携などのため一部改変（詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+- **[Meltype](https://github.com/yksr-melt/Meltype)** — Meltype Contributors
+  日本語と英語の自動判別の処理と辞書（GPL-3.0-or-later）。Java へ移植し、Mozkey と文節編集バーに合わせて改変しています。辞書には JMdict（EDRDG、CC BY-SA 4.0）、SCOWL、Unicode CLDR、Mozc 辞書、SKK 辞書（SKK-JISYO.jinmei）に由来するものを含みます（詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 - **[Morphe](https://github.com/MorpheApp)** — Morphe Contributors
   Android パッチ適用フレームワークおよびビルドツールチェーン（GPL-3.0）。
 - **[Lucide Icons](https://lucide.dev)** — Lucide Contributors
@@ -142,4 +145,4 @@
 ## ライセンス
 
 - 本リポジトリのパッチソースは **GNU General Public License v3.0** ([LICENSE](LICENSE)) の下で公開されています。
-- 同梱・配布される各コンポーネント（PixelBoard、Mozkey / Mozc、NAIST・ICOT 辞書条項、沖縄辞書、`llama.cpp`、Zenz モデル、Lucide、Gson、smali/dexlib2）の著作権表示・ライセンス全文・免責事項は **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** を参照してください。
+- 同梱・配布される各コンポーネント（PixelBoard、Mozkey / Mozc、NAIST・ICOT 辞書条項、沖縄辞書、`llama.cpp`、Zenz モデル、Sumire、Meltype とその辞書、Lucide、Gson、smali/dexlib2）の著作権表示・ライセンス全文・免責事項は **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** を参照してください。

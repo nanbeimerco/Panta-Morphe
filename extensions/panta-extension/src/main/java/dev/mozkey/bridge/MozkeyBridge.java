@@ -76,6 +76,13 @@ public final class MozkeyBridge {
         Log.i(TAG, "bound Mozkey engine: " + bound);
         if (bound) {
             Settings.attach(context);
+            MeltypeBridge.init(context);
+            UserDictTracker.syncToMeltype(context);
+            try {
+                nativeBindMeltype(MeltypeBridge.class);
+            } catch (UnsatisfiedLinkError e) {
+                Log.w(TAG, "nativeBindMeltype unavailable in libmozkey.so", e);
+            }
             prepareZenz(context, dir);
         }
     }
@@ -234,7 +241,21 @@ public final class MozkeyBridge {
         }
     }
 
+    /** True once after a Meltype-handled sentence ended with an English segment. */
+    static boolean takeMeltypeEnglishCommit() {
+        if (!bound) return false;
+        try {
+            return nativeTakeMeltypeEnglishCommit();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static native boolean nativeTakeSpaceCommit();
+
+    private static native boolean nativeTakeMeltypeEnglishCommit();
+
+    private static native void nativeBindMeltype(Class<?> meltypeBridgeClass);
 
     /** The engine's input mode as Gboard last saw it (commands.proto CompositionMode; -1: unknown). */
     static int inputMode() {
@@ -390,6 +411,21 @@ public final class MozkeyBridge {
     static void tapCursor(int offset) {
         if (bound) nativeTapCursor(offset);
     }
+
+    /**
+     * The editor's selection at displayed [offset] was a report of our own edit: the engine
+     * drops Gboard's MOVE_CURSOR to it for a moment.
+     */
+    static void ignoreMove(int offset) {
+        if (!bound) return;
+        try {
+            nativeIgnoreMove(offset);
+        } catch (UnsatisfiedLinkError e) {
+            // Older native library: moves are taken as before.
+        }
+    }
+
+    private static native void nativeIgnoreMove(int offset);
 
     /** True while the engine's cursor is inside the sentence (not at its end). */
     static boolean cursorInside() {

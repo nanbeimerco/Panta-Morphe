@@ -140,7 +140,7 @@ class PantaPatchesTest {
     fun `rebrandLabelText rebrands PixelBoard variants cleanly`() {
         assertEquals("Panta Settings", rebrandLabelText("PixelBoard Settings"))
         assertEquals("Panta", rebrandLabelText("PixelBoard Mozkey"))
-        assertNull(rebrandLabelText("Mozkey 設定"))
+        assertNull(rebrandLabelText("日本語入力"))
         assertNotNull(rebrandLabelText("PixelBoard Spell Checker"))
         assertEquals(
             "<string name=\"x\">文字から文字へ指を滑らせる</string>",

@@ -753,6 +753,51 @@ public final class SegmentStrip {
         if (!SoftCommit.pokeCursor(service, offset)) MozkeyBridge.requestFocus(-1);
     }
 
+    // Gboard's own settings: "Vibrate on keypress" and its strength (ms; system default if unset).
+    private static final String GBOARD_VIBRATE = "enable_vibrate_on_keypress";
+    private static final String GBOARD_VIBRATION_MS = "vibration_duration";
+    private static String lastHapticPrefs = "";
+
+    /** The vibration of a key press, as Gboard's settings ask, for the strip's own buttons. */
+    private static void keyHaptic(View v) {
+        try {
+            Context ctx = v.getContext();
+            String name = ctx.getPackageName() + "_preferences";
+            java.util.Map<String, ?> de = ctx.createDeviceProtectedStorageContext()
+                .getSharedPreferences(name, Context.MODE_PRIVATE).getAll();
+            java.util.Map<String, ?> ce = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).getAll();
+            Object on = de.containsKey(GBOARD_VIBRATE) ? de.get(GBOARD_VIBRATE) : ce.get(GBOARD_VIBRATE);
+            Object ms = de.containsKey(GBOARD_VIBRATION_MS) ? de.get(GBOARD_VIBRATION_MS) : ce.get(GBOARD_VIBRATION_MS);
+            StringBuilder seen = new StringBuilder("on=" + on + " ms=" + ms + " keys=");
+            for (java.util.Map<String, ?> m : java.util.Arrays.asList(de, ce)) {
+                for (java.util.Map.Entry<String, ?> e : m.entrySet()) {
+                    String k = e.getKey().toLowerCase(java.util.Locale.ROOT);
+                    if (k.contains("vibrat") || k.contains("haptic")) seen.append(e.getKey()).append('=').append(e.getValue()).append(',');
+                }
+            }
+            if (!seen.toString().equals(lastHapticPrefs)) {
+                lastHapticPrefs = seen.toString();
+                MozkeyBridge.trace("strip haptic prefs " + lastHapticPrefs);
+            }
+            if (on != null && "false".equals(on.toString())) return;
+            int d = -1;
+            if (ms != null) {
+                try { d = (int) Float.parseFloat(ms.toString()); } catch (NumberFormatException ignored) {}
+            }
+            if (d > 0) {
+                android.os.Vibrator vib = (android.os.Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                if (vib != null && vib.hasVibrator()) {
+                    vib.vibrate(android.os.VibrationEffect.createOneShot(d, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    return;
+                }
+            }
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        } catch (Throwable t) {
+            Log.w(TAG, "strip haptic", t);
+        }
+    }
+
     /** "あ": leave Shift-English and go on with the same sentence in Japanese. */
     private static void onKanaTapped() {
         if (service == null) return;
@@ -1066,6 +1111,7 @@ public final class SegmentStrip {
         strip.addView(flowScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         kanaButton = new TextView(ctx);
         kanaButton.setOnClickListener(x -> {
+            keyHaptic(x);
             if (tempAscii) onKanaTapped();
             else onCommitTapped();
         });
