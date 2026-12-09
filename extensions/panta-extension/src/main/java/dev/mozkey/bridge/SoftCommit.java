@@ -338,7 +338,16 @@ public final class SoftCommit extends InputConnectionWrapper {
                 ok = super.commitText(text, newCursorPosition);
             } else {
                 int sentenceStart = start;
-                replace(text == null ? "" : text.toString(), newCursorPosition, false);
+                // Enter with the cursor inside the sentence: the line breaks there, not at its end.
+                String committed = text == null ? "" : text.toString();
+                int enterAt = enter && selStart == selEnd && selStart > start
+                    && selStart < start + written.length() && committed.equals(written) ? selStart : -1;
+                replace(committed, newCursorPosition, false);
+                if (enterAt >= 0) {
+                    d("enter inside the sentence at " + enterAt);
+                    super.setSelection(enterAt, enterAt);
+                    selStart = selEnd = enterAt;
+                }
                 start = -1;
                 written = "";
                 ok = true;
@@ -732,6 +741,13 @@ public final class SoftCommit extends InputConnectionWrapper {
             if (same == 0) expected.removeIf(e -> e[5] == 1);
             if (start + same != cursor) {
                 expected.addLast(new int[] {start + same, start, start + t.length(), now(), edit, 1, cursor, 1});
+            }
+            // The cursor put inside (a pick in segment mode keeps it where the user had it):
+            // some editors report the end of the new text, where commitText left it, and keep
+            // their cursor there. Taken for a tap, typing went in at the engine's cursor while
+            // the end was shown. Expect it, and put the cursor back (keepCursorAt).
+            if (inner && start + t.length() != cursor && same != t.length()) {
+                expected.addLast(new int[] {start + t.length(), start, start + t.length(), now(), edit, 1, cursor, 1});
             }
         }
         // The cursor ends where it already was (a rewrite of the same length, ても for てm):
