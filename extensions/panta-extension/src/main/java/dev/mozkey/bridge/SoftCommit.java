@@ -47,6 +47,12 @@ public final class SoftCommit extends InputConnectionWrapper {
     // Long: an editor busy while keys come fast reports old cursor positions late, and an old
     // one taken for a tap put the engine's cursor inside the sentence ("文字|文字").
     private static final int EXPECT_MS = 3000;
+    /**
+     * An in-between cursor of a rewrite is reported only by editors that do not merge the
+     * batch, and then at once. Most merge it, so the entry is never used: waited for 3 s, it
+     * took the user's tap there (the end of the unchanged part, 田園|都市線) for ours.
+     */
+    private static final int BETWEEN_MS = 400;
 
     private static int now() {
         return (int) android.os.SystemClock.uptimeMillis();
@@ -128,6 +134,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             // An update caused by one of our own edits: report the range as it was then.
             int t = now();
             while (!expected.isEmpty() && t - expected.peekFirst()[3] > EXPECT_MS) expected.pollFirst();
+            expected.removeIf(e -> e[5] == 1 && t - e[3] > BETWEEN_MS);
             int[] hit = null;
             for (int[] e : expected) {
                 // Reports arrive in order, so the oldest edit that leads there is this one; a
@@ -689,6 +696,9 @@ public final class SoftCommit extends InputConnectionWrapper {
         int dc = stillComposing ? MozkeyBridge.displayCursor() : -1;
         boolean inner = dc >= 0 && dc < t.length();
         if (inner) cursor = start + dc;
+        if (stillComposing && !inner && selStart == selEnd && selStart < end && selStart >= start) {
+            d("rewrite moves cursor " + selStart + " -> " + cursor + " dc=" + dc);
+        }
         if (stillComposing && t.equals(written) && selStart == cursor && selEnd == cursor) {
             // Nothing changes (a segment picked or focused rewrites the same sentence): the
             // editor reports no selection for it, and an entry waiting for one would make the
