@@ -97,7 +97,7 @@
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v9](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v9) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（[native-libs-v10](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v10) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so
