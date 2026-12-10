@@ -136,9 +136,9 @@ final class Settings {
                 "記録したグライドの候補にMozcの変換コストを付けて glide_costs.jsonl に書きます。終わると自動でオフに戻ります", false);
         }
 
-        Section meltype = section("日英自動判別（Meltype）");
+        Section meltype = section("日英自動判別（Meltype・実験的）");
         bool(meltype, MELTYPE_AUTO_DETECT, "日本語と英語を自動で判別する",
-            "QWERTY ローマ字・物理キーボードで google や I want などを自動判別します（12キー・グライド入力には影響しません）", true);
+            "実験的な機能です。QWERTY ローマ字・物理キーボードで google や I want などを自動判別します（12キー・グライド入力には影響しません）", false);
         bool(meltype, MELTYPE_AUTO_CANONICAL, "固有名詞の大文字・小文字を自動補正",
             "iphone → iPhone、github → GitHub のように自動で正しい表記にします", true)
             .dependsOn = MELTYPE_AUTO_DETECT;
