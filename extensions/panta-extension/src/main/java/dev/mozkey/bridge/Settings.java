@@ -170,9 +170,8 @@ final class Settings {
             a("ASCII_INPUT_MODE", "KATAKANA_INPUT_MODE", "OFF"), a("英字", "カタカナ", "切り替えない"));
         bool(conv, "auto_switch_composition_mode", "入力モードの自動切り替え",
             "特定の英単語を打ったときに英字入力に切り替えます", true);
-        bool(conv, "use_auto_conversion", "句読点などで自動変換", null, false);
-        flags(conv, "auto_conversion_key", "自動変換する文字", null, "13",
-            a("1", "2", "4", "8"), a("。", "、", "？", "！")).dependsOn = "use_auto_conversion";
+        // No "use_auto_conversion" (句読点などで自動変換): the engine turns live conversion
+        // off for it, and the strip is built on live conversion (mozcjni.cc forces it off).
         bool(conv, BRACKET_CURSOR, "括弧の中にカーソルを置く",
             "（）や【】に変換したとき、カーソルを括弧の間に移します", true);
         bool(conv, HALFWIDTH_ALNUM, "英数字を半角にする",
