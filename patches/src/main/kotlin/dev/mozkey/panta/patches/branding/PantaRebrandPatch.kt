@@ -112,7 +112,10 @@ internal fun showLauncherIconFromInstall(doc: Document): Boolean {
     doc.getElementsByTagName("activity").elements().forEach { activity ->
         val name = activity.manifestAndroidAttribute("name") ?: return@forEach
         if (!name.endsWith(".launcher.LauncherActivity")) return@forEach
-        if (activity.manifestAndroidAttribute("enabled") == "false") {
+        // Decoded, the value is a resource (@bool/show_launcher_icon), not "false": whatever
+        // it is, the entry is enabled.
+        val enabled = activity.manifestAndroidAttribute("enabled") ?: return@forEach
+        if (enabled != "true") {
             activity.removeManifestAndroidAttribute("enabled")
             changed = true
         }
