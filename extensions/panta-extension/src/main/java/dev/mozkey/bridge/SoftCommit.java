@@ -53,6 +53,12 @@ public final class SoftCommit extends InputConnectionWrapper {
      * took the user's tap there (the end of the unchanged part, 田園|都市線) for ours.
      */
     private static final int BETWEEN_MS = 400;
+    /**
+     * The sentence's end as an in-between cursor of a rewrite inside it: an editor that reports
+     * it does so within tens of ms. Kept 400 ms, it took the user's tap at the end right after
+     * typing inside (Discord: 画像を| then a tap at the end went back inside).
+     */
+    private static final int END_BETWEEN_MS = 150;
 
     private static int now() {
         return (int) android.os.SystemClock.uptimeMillis();
@@ -86,6 +92,9 @@ public final class SoftCommit extends InputConnectionWrapper {
     /** Called from the patched LatinIME.getCurrentInputConnection(). */
     public static InputConnection wrap(InputConnection ic) {
         if (ic == null) return null;
+        // Inside commitContent: InputMethodService.exposeContent grants the editor read access
+        // to the image only if getCurrentInputConnection() is the very connection that asks.
+        if (exposing) return ic;
         synchronized (LOCK) {
             if (ic != currentTarget) {
                 // Another editor (or the same one restarted): any open sentence belongs to the old one.
@@ -134,7 +143,8 @@ public final class SoftCommit extends InputConnectionWrapper {
             // An update caused by one of our own edits: report the range as it was then.
             int t = now();
             while (!expected.isEmpty() && t - expected.peekFirst()[3] > EXPECT_MS) expected.pollFirst();
-            expected.removeIf(e -> e[5] == 1 && t - e[3] > BETWEEN_MS);
+            expected.removeIf(e -> e[5] == 1
+                && t - e[3] > (e.length > 8 && e[8] == 1 ? END_BETWEEN_MS : BETWEEN_MS));
             int[] hit = null;
             for (int[] e : expected) {
                 // Reports arrive in order, so the oldest edit that leads there is this one; a
@@ -400,6 +410,23 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     private boolean pairKeyDown;
+
+    /** Set while an image, GIF or sticker goes to the editor (main thread). */
+    private static volatile boolean exposing;
+
+    @Override
+    public boolean commitContent(android.view.inputmethod.InputContentInfo info, int flags,
+                                 android.os.Bundle opts) {
+        // Wrapped, getCurrentInputConnection() was not the connection exposeContent got, which
+        // then gave the editor no permission for the image (Discord: "Failed to find provider
+        // info ... fileprovider").
+        exposing = true;
+        try {
+            return super.commitContent(info, flags, opts);
+        } finally {
+            exposing = false;
+        }
+    }
 
     @Override
     public boolean deleteSurroundingText(int before, int after) {
@@ -797,7 +824,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             // their cursor there. Taken for a tap, typing went in at the engine's cursor while
             // the end was shown. Expect it, and put the cursor back (keepCursorAt).
             if (inner && start + t.length() != cursor && same != t.length()) {
-                expected.addLast(new int[] {start + t.length(), start, start + t.length(), now(), edit, 1, cursor, 1});
+                expected.addLast(new int[] {start + t.length(), start, start + t.length(), now(), edit, 1, cursor, 1, 1});
             }
         }
         // The cursor ends where it already was (a rewrite of the same length, ても for てm):
