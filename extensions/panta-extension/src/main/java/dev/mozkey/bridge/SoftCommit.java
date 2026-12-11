@@ -52,7 +52,7 @@ public final class SoftCommit extends InputConnectionWrapper {
      * batch, and then at once. Most merge it, so the entry is never used: waited for 3 s, it
      * took the user's tap there (the end of the unchanged part, 田園|都市線) for ours.
      */
-    private static final int BETWEEN_MS = 400;
+    private static final int BETWEEN_MS = 150;
     /**
      * The sentence's end as an in-between cursor of a rewrite inside it: an editor that reports
      * it does so within tens of ms. Kept 400 ms, it took the user's tap at the end right after
@@ -151,6 +151,14 @@ public final class SoftCommit extends InputConnectionWrapper {
                 // newer edit can end at the same cursor (しxy, しゃ, しゃr), and taking it would
                 // drop the entries the late reports still need.
                 if (e[0] == ss) { hit = e; break; }
+            }
+            if (hit != null && hit[5] == 1 && hit[4] != editSeq) {
+                // An older edit's in-between cursor, where the latest edit also ends: the
+                // editor has caught up with the latest edit. Taking the older one would leave
+                // the latest edit's entry waiting, and the user's taps look stale for 3 s.
+                for (int[] e : expected) {
+                    if (e[0] == ss && e[5] == 0 && e[4] == editSeq) { hit = e; break; }
+                }
             }
             if (hit != null) {
                 // Older edits are done; the other selection of the same edit may still come.
@@ -347,8 +355,10 @@ public final class SoftCommit extends InputConnectionWrapper {
             d("commitText '" + text + "' start=" + start + " native=" + native_);
             boolean enter = MozkeyBridge.takeEnterCommit();
             boolean space = MozkeyBridge.takeSpaceCommit();
+            int commitCursor = MozkeyBridge.takeCommitCursor();
             boolean meltypeEn = MozkeyBridge.takeMeltypeEnglishCommit();
             boolean ok;
+            char spacePrev = lastChar(text);
             String plain = space ? null : plainSpace(text);
             if (plain != null) {
                 // Space with no sentence open: the width the setting asks for.
@@ -366,10 +376,27 @@ public final class SoftCommit extends InputConnectionWrapper {
                 int enterAt = (enter || space) && selStart == selEnd && selStart >= start
                     && selStart < start + written.length() && committed.equals(written) ? selStart : -1;
                 replace(committed, newCursorPosition, false);
+                int spaceIdx = committed.length();
                 if (enterAt >= 0) {
                     d((enter ? "enter" : "space") + " inside the sentence at " + enterAt);
                     super.setSelection(enterAt, enterAt);
                     selStart = selEnd = enterAt;
+                    spaceIdx = enterAt - sentenceStart;
+                } else if (commitCursor >= 0 && commitCursor < committed.length()) {
+                    // A mark fixed the sentence inside it: the cursor stays after the mark.
+                    d("committed inside the sentence, cursor at " + (sentenceStart + commitCursor));
+                    super.setSelection(sentenceStart + commitCursor, sentenceStart + commitCursor);
+                    selStart = selEnd = sentenceStart + commitCursor;
+                    spaceIdx = commitCursor;
+                }
+                if (space) {
+                    if (spaceIdx > 0 && spaceIdx <= committed.length()) {
+                        spacePrev = committed.charAt(spaceIdx - 1);
+                    } else if (spaceIdx == 0) {
+                        CharSequence before = super.getTextBeforeCursor(1, 0);
+                        spacePrev = (before != null && before.length() > 0)
+                            ? before.charAt(before.length() - 1) : 0;
+                    }
                 }
                 start = -1;
                 written = "";
@@ -392,7 +419,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             // The text was already in place: this Enter is the user's Enter, not a commit.
             if (enter) sendEnter();
             // Space fixed the sentence (the engine made it SUBMIT); now the space itself.
-            if (space) super.commitText(meltypeEn ? " " : spaceAfter(lastChar(text)), 1);
+            if (space) super.commitText(meltypeEn ? " " : spaceAfter(spacePrev), 1);
             refreshMeltypeContext();
             return ok;
         }
@@ -790,6 +817,15 @@ public final class SoftCommit extends InputConnectionWrapper {
             // editor reports no selection for it, and an entry waiting for one would make the
             // user's own cursor moves look like late reports of ours (stale) for 3 s.
             d("same text and cursor: no rewrite");
+            return;
+        }
+        if (stillComposing && t.equals(written) && cursor >= start && cursor <= end) {
+            // Text unchanged, only the cursor moved (e.g. arrow keys in three-layer):
+            // move the selection directly instead of rewriting with commitText, which
+            // briefly flashed the cursor to the end of the sentence.
+            d("same text, move cursor " + selStart + " -> " + cursor);
+            ownSelection(cursor, cursor);
+            while (expected.size() > 32) expected.pollFirst();
             return;
         }
         super.beginBatchEdit();
