@@ -174,6 +174,19 @@ public final class SoftCommit extends InputConnectionWrapper {
                     if (e[0] == ss && e[5] == 0 && e[4] == editSeq) { hit = e; break; }
                 }
             }
+            // If consecutive following entries are ownSelection snaps to the same cursor
+            // (the editor coalesces redundant setSelection calls), consume them together
+            // so no leftover entry traps subsequent taps.
+            if (hit != null && hit[5] == 0 && hit[7] == 1) {
+                for (int[] e : expected) {
+                    if (e[4] <= hit[4]) continue;
+                    if (e[0] == ss && e[5] == 0 && e[7] == 1 && e.length > 9 && e[9] == 1) {
+                        hit = e;
+                    } else {
+                        break;
+                    }
+                }
+            }
             if (hit != null) {
                 // Older edits are done; the other selection of the same edit may still come.
                 final int edit = hit[4];
@@ -201,9 +214,16 @@ public final class SoftCommit extends InputConnectionWrapper {
         }
         // A report of our own edits that we did not predict (the editor coalesced or lagged
         // behind a burst of glide taps), while edits of ours are still unreported: not a tap.
+        // Only text rewrites (replace) count as pending here: an ownSelection cursor snap must
+        // not swallow a user tap, otherwise tap -> ignored -> snap -> new ownSelection loops forever.
         if (ss == se && start >= 0 && ss >= start && ss <= start + written.length()) {
             boolean pending = false;
-            for (int[] e : expected) if (e[5] == 0) { pending = true; break; }
+            for (int[] e : expected) {
+                if (e[5] == 0 && !(e.length > 9 && e[9] == 1)) {
+                    pending = true;
+                    break;
+                }
+            }
             if (pending) {
                 d("stale selection " + ss + " ignored");
                 fixedCandEnd = ss;
@@ -682,8 +702,18 @@ public final class SoftCommit extends InputConnectionWrapper {
 
     // Runs under LOCK.
     private boolean selection(int s, int e, int own) {
+        d((own == 1 ? "ownSelection " : "gboard setSelection ") + s + "-" + e
+            + " start=" + start + " len=" + written.length() + " expected=" + expected.size());
         if (!native_ && start >= 0 && s == e && s >= start && s <= start + written.length()) {
-            expected.addLast(new int[] {s, start, start + written.length(), now(), ++editSeq, 0, s, own});
+            int[] last = expected.peekLast();
+            boolean dupOwn = own == 1 && last != null && last[0] == s && last[5] == 0
+                && last[7] == 1 && last.length > 9 && last[9] == 1;
+            if (dupOwn) {
+                last[3] = now();
+            } else {
+                // [9]: 1 marks an ownSelection cursor snap (excluded from pending stale-tap guard).
+                expected.addLast(new int[] {s, start, start + written.length(), now(), ++editSeq, 0, s, own, 0, own});
+            }
             selStart = selEnd = s;
         }
         return super.setSelection(s, e);

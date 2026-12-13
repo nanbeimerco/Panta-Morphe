@@ -795,6 +795,8 @@ public final class SegmentStrip {
         if (readings.equals(analyzedReadings)) return;
         worker.execute(() -> {
             String result = MozkeyBridge.analyze();
+            // Cancelled mid-flight by a new keystroke: do not record analyzedReadings as unanalyzable.
+            if ("\u0018".equals(result)) return;
             main.post(() -> {
                 if (gen != generation) return;
                 List<Integer> g = new ArrayList<>();
