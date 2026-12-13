@@ -1,7 +1,7 @@
 {
-  "version": "1.2.12",
-  "created_at": "2026-12-11T23:37:00",
-  "description": "### Panta-Morphe (v1.2.12)\n\n* Meltype: preserve manually picked Japanese segment candidates when continuing to type (including pending romaji consonants and following particles/words) and when backspacing back to the picked segment.\n",
+  "version": "1.2.13",
+  "created_at": "2026-12-13T14:08:00",
+  "description": "### Panta-Morphe (v1.2.13)\n\n* Three-layer & brackets: allow tapping English/ASCII segments in the segment bar to pick casing variants, Japanese reading conversions, or bracket pairs (`（）`); fix picking `（）` mid-sentence or inside three-layer segment mode so the cursor stays cleanly inside `（｜）`.\n* Punctuation: fix `、` / `。` unintentionally committing the sentence after Zenz corrections or segment picks when direct commit on punctuation is disabled.\n* SoftCommit: use minimal-diff replacement in `replace()` to eliminate brief cursor flashes to the end of the sentence during rapid mid-sentence Backspace or typing.\n* Settings: update the description of the experimental mid-sentence editing option to accurately reflect suffix re-optimization.\n",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
