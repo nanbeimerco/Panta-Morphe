@@ -65,10 +65,18 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     private final InputConnection target;
+    /** True when target is an in-process EditText connection (e.g. Gboard Translate / search box). */
+    private final boolean inlineEditor;
 
     private SoftCommit(InputConnection target) {
         super(target, true);
         this.target = target;
+        String cls = target.getClass().getName();
+        this.inlineEditor = cls.contains("EditableInputConnection") || cls.contains("EditTextOnKeyboard");
+    }
+
+    private boolean passThroughInline() {
+        return inlineEditor || SegmentStrip.isInlineEditorActive();
     }
 
     // Gboard checks that its connection equals the binding's; the wrapper stands for its target.
@@ -102,7 +110,8 @@ public final class SoftCommit extends InputConnectionWrapper {
                 currentTarget = ic;
                 current = new SoftCommit(ic);
                 current.refreshMeltypeContext();
-                d("wrap " + ic.getClass().getName());
+                SegmentStrip.refreshInlineEditor();
+                d("wrap " + ic.getClass().getName() + (current.inlineEditor ? " (inline)" : ""));
             }
             return current;
         }
@@ -135,7 +144,12 @@ public final class SoftCommit extends InputConnectionWrapper {
         final boolean unchanged = ss == se && selStart == ss && selEnd == se;
         selStart = ss;
         selEnd = se;
-        if (native_ || cs >= 0) {
+        if (passThroughInline() || native_ || cs >= 0) {
+            if (passThroughInline() && start >= 0) {
+                start = -1;
+                written = "";
+                SegmentStrip.onSentenceClosed();
+            }
             expected.clear();
             return cs;
         }
@@ -306,6 +320,15 @@ public final class SoftCommit extends InputConnectionWrapper {
         synchronized (LOCK) {
             d("setComposingText '" + text + "' " + newCursorPosition + " start=" + start
                 + " written='" + written + "' sel=" + selStart + " native=" + native_);
+            if (passThroughInline()) {
+                if (start >= 0) {
+                    start = -1;
+                    written = "";
+                    expected.clear();
+                    SegmentStrip.onSentenceClosed();
+                }
+                return super.setComposingText(text, newCursorPosition);
+            }
             if (native_) return super.setComposingText(text, newCursorPosition);
             String t = text == null ? "" : text.toString();
             if (start < 0) {
@@ -353,6 +376,16 @@ public final class SoftCommit extends InputConnectionWrapper {
     public boolean commitText(CharSequence text, int newCursorPosition) {
         synchronized (LOCK) {
             d("commitText '" + text + "' start=" + start + " native=" + native_);
+            if (passThroughInline()) {
+                if (start >= 0) {
+                    start = -1;
+                    written = "";
+                    expected.clear();
+                    SegmentStrip.onSentenceClosed();
+                }
+                native_ = false;
+                return super.commitText(text, newCursorPosition);
+            }
             boolean enter = MozkeyBridge.takeEnterCommit();
             boolean space = MozkeyBridge.takeSpaceCommit();
             int commitCursor = MozkeyBridge.takeCommitCursor();
@@ -610,6 +643,16 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean finishComposingText() {
         synchronized (LOCK) {
+            if (passThroughInline()) {
+                if (start >= 0) {
+                    start = -1;
+                    written = "";
+                    expected.clear();
+                    SegmentStrip.onSentenceClosed();
+                }
+                native_ = false;
+                return super.finishComposingText();
+            }
             if (native_) {
                 native_ = false;
                 return super.finishComposingText();
@@ -662,7 +705,15 @@ public final class SoftCommit extends InputConnectionWrapper {
     public boolean setComposingText(CharSequence text, int newCursorPosition,
                                     android.view.inputmethod.TextAttribute attr) {
         synchronized (LOCK) {
-            if (native_) return super.setComposingText(text, newCursorPosition, attr);
+            if (native_ || passThroughInline()) {
+                if (passThroughInline() && start >= 0) {
+                    start = -1;
+                    written = "";
+                    expected.clear();
+                    SegmentStrip.onSentenceClosed();
+                }
+                return super.setComposingText(text, newCursorPosition, attr);
+            }
         }
         return setComposingText(text, newCursorPosition);
     }

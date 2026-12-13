@@ -60,6 +60,8 @@ public final class SegmentStrip {
     private static int stripHeight;
     private static int chipHeight;     // one line: fits Gboard's header row, so no gap above it
     private static InputMethodService service;
+    /** True while an in-keyboard EditText (Translate source box, Emoji/GIF search) is active. */
+    private static volatile boolean inlineEditorActive;
     /** Keyboard top in Gboard's view, from the last insets (-1: not known yet). */
     private static int keyboardTopInView = -1;
     /** Keyboard colors read off Gboard's view: {background, key}; null until read. */
@@ -97,6 +99,69 @@ public final class SegmentStrip {
         return service;
     }
 
+    /**
+     * True while typing into an editor inside Gboard itself (such as Google Translate's source box
+     * or Emoji/GIF search). SegmentStrip and SoftCommit fall back to stock Gboard composing there
+     * because those inline EditTextOnKeyboard boxes do not route selection pokes through the host
+     * InputMethodService.
+     */
+    static boolean isInlineEditorActive() {
+        if (inlineEditorActive) return true;
+        InputMethodService ims = service;
+        if (ims != null) {
+            android.view.inputmethod.EditorInfo ei = ims.getCurrentInputEditorInfo();
+            if (ei != null && ims.getPackageName().equals(ei.packageName)) return true;
+        }
+        return false;
+    }
+
+    static void refreshInlineEditor() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            updateInlineEditorOnMain();
+        } else {
+            main.post(SegmentStrip::updateInlineEditorOnMain);
+        }
+    }
+
+    private static boolean updateInlineEditorOnMain() {
+        boolean active = false;
+        InputMethodService ims = service;
+        if (ims != null) {
+            android.view.inputmethod.EditorInfo ei = ims.getCurrentInputEditorInfo();
+            if (ei != null && ims.getPackageName().equals(ei.packageName)) active = true;
+        }
+        if (!active && gboardView != null && gboardView.isAttachedToWindow()
+                && gboardView.getVisibility() == View.VISIBLE) {
+            active = hasVisibleInlineEditText(gboardView);
+        }
+        boolean prev = inlineEditorActive;
+        inlineEditorActive = active;
+        if (active && !prev) {
+            MozkeyBridge.trace("strip inline editor active: fallback to stock Gboard");
+            segments.clear();
+            tempAscii = false;
+            if (strip != null) strip.setVisibility(View.INVISIBLE);
+            if (band != null) band.setVisibility(View.GONE);
+        } else if (!active && prev) {
+            MozkeyBridge.trace("strip inline editor closed");
+        }
+        return active;
+    }
+
+    private static boolean hasVisibleInlineEditText(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return false;
+        if (view instanceof android.widget.EditText) {
+            return view.isShown();
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (hasVisibleInlineEditText(g.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------------ hooks
 
     /** Called from the patched LatinIME.setInputView: puts the strip over Gboard's view. */
@@ -128,6 +193,11 @@ public final class SegmentStrip {
     public static void fixInsets(InputMethodService ims, InputMethodService.Insets insets) {
         try {
             if (strip == null || wrapper == null || !wrapper.isAttachedToWindow()) return;
+            if (updateInlineEditorOnMain()) {
+                strip.setVisibility(View.INVISIBLE);
+                if (band != null) band.setVisibility(View.GONE);
+                return;
+            }
             int[] loc = new int[2];
             wrapper.getLocationInWindow(loc);
             int keyboardTop = insets.contentTopInsets;
@@ -546,17 +616,17 @@ public final class SegmentStrip {
         if (strip == null || lowTop < 0) return;
         strip.setTranslationY(lowTop + (highTop - lowTop) * raise);
         // Over floating keys the strip is a card of its own: shown only with something in it.
-        boolean show = tempAscii || !segments.isEmpty() || glidePreview != null
-            || (floatingWidth == 0 && (!hideCandidates || headerHeight == 0));
+        boolean show = !inlineEditorActive && (tempAscii || !segments.isEmpty() || glidePreview != null
+            || (floatingWidth == 0 && (!hideCandidates || headerHeight == 0)));
         int vis = show ? View.VISIBLE : View.INVISIBLE;
         if (strip.getVisibility() != vis) {
             strip.setVisibility(vis);
             if (floatingWidth > 0 && wrapper != null) wrapper.requestLayout();  // touchable or not
         }
         if (band != null) {
-            // Only a gap above the header row needs filling; below the keyboard's top is
-            // Gboard's own emoji row, which stays visible.
-            boolean b = bandOn && !bandBelow;
+            // Only fill a gap above the header row while the strip itself is visible; otherwise
+            // an idle band paints a flat bar across Gboard's rounded top corners.
+            boolean b = show && bandOn && !bandBelow;
             band.setVisibility(b ? View.VISIBLE : View.GONE);
         }
     }
@@ -608,6 +678,7 @@ public final class SegmentStrip {
 
     /** Gboard changed the sentence (any thread). */
     static void onSentenceChanged() {
+        if (isInlineEditorActive()) return;
         main.post(SegmentStrip::refresh);
     }
 
