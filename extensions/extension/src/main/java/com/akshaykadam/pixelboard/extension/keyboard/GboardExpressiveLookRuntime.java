@@ -281,8 +281,7 @@ public final class GboardExpressiveLookRuntime {
                 }
                 return;
             }
-            if (!GboardExpressiveLookSettings.isEnabled(key.getContext())
-                    || !GboardExpressiveLookSettings.isKeyBounceEnabled(key.getContext())
+            if (!GboardExpressiveLookSettings.isKeyBounceEnabled(key.getContext())
                     || !M3ExpressiveMotion.shouldAnimate(key.getContext())) {
                 keyPressStates.remove(key);
                 resetKeyScaleIfNeeded(key);
@@ -337,7 +336,6 @@ public final class GboardExpressiveLookRuntime {
     public static void onPopupView(View popup) {
         try {
             if (popup == null
-                    || !GboardExpressiveLookSettings.isEnabled(popup.getContext())
                     || !GboardExpressiveLookSettings.isKeyBounceEnabled(popup.getContext())
                     || !M3ExpressiveMotion.shouldAnimate(popup.getContext())) {
                 return;
