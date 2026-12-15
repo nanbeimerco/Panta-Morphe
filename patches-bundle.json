@@ -1,7 +1,7 @@
 {
-  "version": "1.4.0",
-  "created_at": "2026-12-15T17:30:00",
-  "description": "### Panta-Morphe (v1.4.0)\n\n* **Word completion in the segment strip**: After a short pause, the rest of a word you have not finished typing is shown faintly at the end of the strip (e.g. typing 「めぞ」 shows 「ん一刻」). Tap it to enter the word. When the word also rewrites the end of the sentence, the part for what you typed is shown small in front. It uses Mozc's predictor directly, so typing stays smooth. Can be turned off in Settings (「打ちかけの語の続きを表示」, default ON).\n* **Larger dictionary (`mozc.data`, about 46 MB)**: Adds place names, SudachiDict, Japanese Wikipedia titles and personal names (merge-ut daily profile; Nico/pixiv excluded). Existing installs show *A new dictionary is available* in Settings; tap to update. See THIRD_PARTY_NOTICES.md (the Wikipedia-derived part is CC BY-SA 4.0).\n* **'/' stays '/'**: A '/' typed from the ?123 page no longer turns into 「・」 when you keep typing (15km/h).\n* **Boundary drag keeps symbols**: Joining segments that mix kana and Latin no longer drops symbols or text typed before (15km・hで → 15kmhで).\n* **Symbol readings**: Fixes conversion of symbols whose reading differs in width or form.\n",
+  "version": "1.4.1",
+  "created_at": "2026-12-15T18:20:00",
+  "description": "### Panta-Morphe (v1.4.1)\n\n* **Completion keeps its text**: With Japanese/English auto-detection (Meltype) on, typing on after taking a completion no longer drops the completed part (沖縄で好き → 沖縄で好きになった子が… then って).\n* **Punctuation no longer commits**: In a Meltype sentence, 、 or 。 after a digit or a symbol stays in the sentence instead of committing it.\n* **'/' stays '/' in Meltype sentences**: A '/' typed from the ?123 page is no longer rebuilt as 「・」 (15km/h).\n",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
