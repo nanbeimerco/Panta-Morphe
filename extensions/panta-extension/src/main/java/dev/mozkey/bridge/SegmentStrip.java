@@ -246,7 +246,11 @@ public final class SegmentStrip {
             }
             applyRaise();
             int top = (raised ? highTop : lowTop) + loc[1];  // touchable from the strip's resting place
-            insets.contentTopInsets = header == 0 ? keyboardTop : Math.min(low, keyboardTop);
+            // Room above the keyboard only while the strip shows something: idle, the part of
+            // the strip taller than Gboard's toolbar row was still taken from the app, a blank
+            // band (the IME window's color) that cut off the app's last line.
+            boolean idle = strip.getVisibility() != View.VISIBLE;
+            insets.contentTopInsets = header == 0 || idle ? keyboardTop : Math.min(low, keyboardTop);
             insets.visibleTopInsets = Math.min(insets.visibleTopInsets, insets.contentTopInsets);
             boolean needTouch = strip.getVisibility() == View.VISIBLE && top < keyboardTop;
             if (needTouch) {

@@ -1,7 +1,7 @@
 {
-  "version": "1.4.1",
-  "created_at": "2026-12-15T18:20:00",
-  "description": "### Panta-Morphe (v1.4.1)\n\n* **Completion keeps its text**: With Japanese/English auto-detection (Meltype) on, typing on after taking a completion no longer drops the completed part (沖縄で好き → 沖縄で好きになった子が… then って).\n* **Punctuation no longer commits**: In a Meltype sentence, 、 or 。 after a digit or a symbol stays in the sentence instead of committing it.\n* **'/' stays '/' in Meltype sentences**: A '/' typed from the ?123 page is no longer rebuilt as 「・」 (15km/h).\n",
+  "version": "1.4.2",
+  "created_at": "2026-12-15T18:50:00",
+  "description": "### Panta-Morphe (v1.4.2)\n\n* **No blank band above the keyboard**: While the segment strip shows nothing, it no longer takes room above the keyboard. A black (light mode: white) band there cut off the app's last line.\n",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
