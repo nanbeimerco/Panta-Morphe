@@ -1,7 +1,7 @@
 {
-  "version": "1.4.3",
-  "created_at": "2026-12-16T12:05:00",
-  "description": "### Panta-Morphe (v1.4.3)\n\n* **More completions, on a long press**: A long press on the completion lists up to four in Gboard's candidate bar; a plain tap still takes the one shown.\n* **Titles without their subtitle**: A completion with a subtitle (~, 〜, ：, （...) is also offered cut before it, and a word that another one starts with comes first (かぐや様 → かぐや様は告らせたい).\n* **Completion head**: The typed part is drawn small also when the completion ends in kanji (めぞん一刻).\n* **Cursor inside long segments**: Taps inside long, merged, picked or completed segments (symbols included) put the cursor there instead of at the segment's edge; kanji readings are looked up in Mozc's single kanji dictionary.\n* **Editing in the middle of the sentence is always on**: The setting is gone. Typing inside a picked segment lets its second half be converted again.\n* **Enter after a tap**: Enter right after tapping the end of the sentence breaks the line there, not where the cursor was before.\n",
+  "version": "1.4.4",
+  "created_at": "2026-12-16T15:00:00",
+  "description": "### Panta-Morphe (v1.4.4)\n\n* **Symbols from the ?123 page mid-sentence**: The part being converted stays as shown (昨日・, not きのう・), and tapping a segment converts it even on the ?123 page; a segment that does not convert is no longer lost.\n* **Brackets from the full list**: Picking 『』 from the full candidate list brings the keyboard back.\n* **English inside brackets**: With automatic English detection on, letters typed between brackets go to it instead of temporary English (the あ key).\n",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
