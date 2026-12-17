@@ -1134,10 +1134,12 @@ public final class SegmentStrip {
      * (mozcjni.cc reads the "I" line; \u0001 stands for the reading the text gets). False when
      * the strip has no sentence to build the request from.
      */
-    static boolean insertFixed(String text) {
+    static boolean insertFixed(String text, boolean pair) {
         if (service == null || segments.isEmpty() || listRaised) return false;
         StringBuilder spec = new StringBuilder();
-        spec.append("I\t").append(text).append('\t').append(currentReading()).append('\n');
+        // "P": a bracket pair, the cursor between its brackets (mozcjni.cc InsertAsPair)
+        spec.append("I\t").append(text).append('\t').append(currentReading())
+            .append(pair ? "\tP" : "").append('\n');
         for (int i = 0; i < segments.size(); i++) {
             String[] seg = segments.get(i);
             if (chosen.contains(i)) spec.append("K\t").append(seg[1]).append('\t').append(seg[0]).append('\n');

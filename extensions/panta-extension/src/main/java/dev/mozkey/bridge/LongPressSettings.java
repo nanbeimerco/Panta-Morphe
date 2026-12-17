@@ -69,7 +69,9 @@ final class LongPressSettings extends Dialog {
         tertiary = sys(ctx, c.dark ? "system_tertiary_dark" : "system_tertiary_light", c.dark ? 0xFFEFB8C8 : 0xFF7D5260);
         for (Map.Entry<String, List<LongPress.Slot>> e : LongPress.load(ctx).entrySet()) {
             List<String[]> l = new ArrayList<>();
-            for (LongPress.Slot s : e.getValue()) l.add(new String[] {s.text, s.label, s.asIs ? "1" : ""});
+            for (LongPress.Slot s : e.getValue()) {
+                l.add(new String[] {s.text, s.label, s.asIs ? "1" : "", s.inside ? "" : "0"});
+            }
             edits.put(e.getKey(), l);
         }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -386,7 +388,7 @@ final class LongPressSettings extends Dialog {
                 l = new ArrayList<>();
                 edits.put(sel, l);
             }
-            l.add(new String[] {"", "", ""});
+            l.add(new String[] {"", "", "", ""});
             save();
             rebuildEditor();
             // Straight to the new slot's text, the keyboard up and the field in view.
@@ -482,8 +484,14 @@ final class LongPressSettings extends Dialog {
         }));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
         tlp.topMargin = dp(6);
+        // shown only for a bracket pair, following what is written
+        View insideRow = switchRow("カーソルを括弧の中に入れる",
+            "（）や【】を入れたあと、カーソルを括弧の間に置きます。続けて打つ文字は括弧の中に入ります。",
+            () -> !"0".equals(slot[3]), on -> slot[3] = on ? "" : "0");
+        insideRow.setVisibility(LongPress.isBracketPair(slot[0]) ? View.VISIBLE : View.GONE);
         View textField = field("入力する文字", "例：よろしくお願いします。", slot[0], true, s -> {
             slot[0] = s;
+            insideRow.setVisibility(LongPress.isBracketPair(s) ? View.VISIBLE : View.GONE);
             save();
             keyboard.invalidate();
             refreshPreview();
@@ -493,6 +501,9 @@ final class LongPressSettings extends Dialog {
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
         alp.topMargin = dp(8);
         fields.addView(asIsRow(slot), alp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+        plp.topMargin = dp(8);
+        fields.addView(insideRow, plp);
         row.addView(fields, new LinearLayout.LayoutParams(0, -2, 1f));
 
         row.addView(iconButton(LucideIcon.TRASH, "このスロットを削除", true, v -> {
@@ -502,6 +513,47 @@ final class LongPressSettings extends Dialog {
             rebuildEditor();
             keyboard.invalidate();
         }), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return row;
+    }
+
+    private interface Flag {
+        boolean get();
+    }
+
+    private interface SetFlag {
+        void set(boolean on);
+    }
+
+    /** A title, a line under it and a switch; the whole row toggles it. */
+    private View switchRow(String title, String sub, Flag get, SetFlag set) {
+        Context ctx = getContext();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = new LinearLayout(ctx);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextColor(c.onSurface);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        texts.addView(t);
+        TextView s = new TextView(ctx);
+        s.setText(sub);
+        s.setTextColor(c.onSurfaceVariant);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        SettingsActivity.M3Switch w = new SettingsActivity.M3Switch(ctx, c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(32));
+        lp.setMarginStart(dp(12));
+        row.addView(w, lp);
+        w.set(get.get(), false);
+        row.setOnClickListener(v -> {
+            boolean on = !get.get();
+            set.set(on);
+            w.set(on, true);
+            save();
+        });
+        row.setClickable(true);
         return row;
     }
 
@@ -586,7 +638,10 @@ final class LongPressSettings extends Dialog {
         Map<String, List<LongPress.Slot>> m = new LinkedHashMap<>();
         for (Map.Entry<String, List<String[]>> e : edits.entrySet()) {
             List<LongPress.Slot> l = new ArrayList<>();
-            for (String[] s : e.getValue()) l.add(new LongPress.Slot(s[0], s[1], s.length > 2 && "1".equals(s[2])));
+            for (String[] s : e.getValue()) {
+                l.add(new LongPress.Slot(s[0], s[1], s.length > 2 && "1".equals(s[2]),
+                    !(s.length > 3 && "0".equals(s[3]))));
+            }
             m.put(e.getKey(), l);
         }
         LongPress.save(getContext(), m);

@@ -48,16 +48,40 @@ final class LongPress {
         final String text, label;
         /** "そのまま確定して入力": committed as plain text, never mixed into the open sentence. */
         final boolean asIs;
+        /** A bracket pair (（）, 【】...): the cursor goes between its brackets. On unless turned off. */
+        final boolean inside;
 
         Slot(String text, String label) {
-            this(text, label, false);
+            this(text, label, false, true);
         }
 
         Slot(String text, String label, boolean asIs) {
+            this(text, label, asIs, true);
+        }
+
+        Slot(String text, String label, boolean asIs, boolean inside) {
             this.text = text == null ? "" : text;
             this.label = label == null ? "" : label;
             this.asIs = asIs;
+            this.inside = inside;
         }
+
+        /** Whether the cursor goes between the brackets when this slot types. */
+        boolean cursorInside() {
+            return inside && isBracketPair(text);
+        }
+    }
+
+    // The same pairs as mozcjni.cc's kBracketPairs.
+    private static final String[] PAIRS = {
+        "（）", "()", "「」", "『』", "【】", "［］", "[]", "〔〕", "｛｝", "{}",
+        "〈〉", "《》", "〘〙", "〖〗", "＜＞", "<>", "“”", "‘’"};
+
+    /** [t] is exactly an opening and a closing bracket. */
+    static boolean isBracketPair(String t) {
+        if (t == null || t.codePointCount(0, t.length()) != 2) return false;
+        for (String p : PAIRS) if (p.equals(t)) return true;
+        return false;
     }
 
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -84,7 +108,10 @@ final class LongPress {
                     List<Slot> slots = new ArrayList<>();
                     for (int i = 0; i < a.length(); i++) {
                         JSONObject s = a.optJSONObject(i);
-                        if (s != null) slots.add(new Slot(s.optString("t"), s.optString("l"), s.optBoolean("c", false)));
+                        if (s != null) {
+                            slots.add(new Slot(s.optString("t"), s.optString("l"), s.optBoolean("c", false),
+                                s.optBoolean("p", true)));
+                        }
                     }
                     m.put(k, slots);
                 }
@@ -107,6 +134,7 @@ final class LongPress {
                     j.put("t", s.text);
                     if (!s.label.isEmpty()) j.put("l", s.label);
                     if (s.asIs) j.put("c", true);
+                    if (!s.inside) j.put("p", false);
                     a.put(j);
                 }
                 o.put(e.getKey(), a);
@@ -181,7 +209,7 @@ final class LongPress {
             if (a == MotionEvent.ACTION_UP) {
                 Slot s = sel >= 0 && sel < slots.size() ? slots.get(sel) : null;
                 close(true);
-                if (s != null) insert(s.text, s.asIs);
+                if (s != null) insert(s.text, s.asIs, s.cursorInside());
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 dismiss();
             }
@@ -438,70 +466,77 @@ final class LongPress {
     // ------------------------------------------------------------------ typing
 
     /** Types [text]: an open sentence is fixed first, as shown, so nothing joins the slot's text. */
-    static void insert(String text, boolean asIs) {
+    static void insert(String text, boolean asIs, boolean inside) {
         InputMethodService ims = SegmentStrip.service();
         if (ims == null || text.isEmpty()) return;
         // as is: the sentence is fixed and the text committed plainly, so editing it later
         // re-splits or converts nothing
         if (!asIs && SoftCommit.sentenceOpen() && text.indexOf('\n') < 0 && text.indexOf('\t') < 0) {
             MozkeyBridge.takeInsertResult();  // a stale answer
-            if (SegmentStrip.insertFixed(text)) {
-                watchInsert(text, SystemClock.uptimeMillis());
+            if (SegmentStrip.insertFixed(text, inside)) {
+                watchInsert(text, inside, SystemClock.uptimeMillis());
                 return;
             }
         }
-        submitThenCommit(text);
+        submitThenCommit(text, inside);
     }
 
     /** The insert into the sentence was refused (the cursor inside it): fix it, then commit. */
-    private static void watchInsert(String text, long since) {
+    private static void watchInsert(String text, boolean inside, long since) {
         main.postDelayed(() -> {
             int r = MozkeyBridge.takeInsertResult();
             if (r > 0) return;
             if (r < 0) {
                 MozkeyBridge.trace("longpress: insert refused, sentence fixed first");
-                submitThenCommit(text);
+                submitThenCommit(text, inside);
                 return;
             }
-            if (SystemClock.uptimeMillis() - since < 800) watchInsert(text, since);
+            if (SystemClock.uptimeMillis() - since < 800) watchInsert(text, inside, since);
             else MozkeyBridge.trace("longpress: insert got no answer");
         }, 20);
     }
 
-    private static void submitThenCommit(String text) {
+    private static void submitThenCommit(String text, boolean inside) {
         InputMethodService ims = SegmentStrip.service();
         if (ims == null) return;
         if (SoftCommit.sentenceOpen()) {
             MozkeyBridge.requestSubmit(true);
             if (SoftCommit.pokeCursor(ims, 0)) {
                 MozkeyBridge.trace("longpress: sentence fixed first");
-                commitAfterSubmit(text, SystemClock.uptimeMillis());
+                commitAfterSubmit(text, inside, SystemClock.uptimeMillis());
                 return;
             }
             MozkeyBridge.requestSubmit(false);
         }
-        commit(text);
+        commit(text, inside);
     }
 
-    private static void commitAfterSubmit(String text, long since) {
+    private static void commitAfterSubmit(String text, boolean inside, long since) {
         main.postDelayed(() -> {
             if (SoftCommit.sentenceOpen() && SystemClock.uptimeMillis() - since < 600) {
-                commitAfterSubmit(text, since);
+                commitAfterSubmit(text, inside, since);
                 return;
             }
-            commit(text);
+            commit(text, inside);
         }, 16);
     }
 
-    private static void commit(String text) {
+    private static void commit(String text, boolean inside) {
         InputMethodService ims = SegmentStrip.service();
         InputConnection ic = ims != null ? ims.getCurrentInputConnection() : null;
         if (ic == null) return;
-        MozkeyBridge.trace("longpress commit " + text.length() + " chars");
+        MozkeyBridge.trace("longpress commit " + text.length() + " chars" + (inside ? ", cursor inside" : ""));
         // a mark left from an earlier commit (Enter in Gboard's search box) must not act on this
         SoftCommit.dropCommitMarks();
         ic.beginBatchEdit();
-        ic.commitText(text, 1);
+        if (inside) {
+            // the opening bracket, then the closing one with the cursor left before it
+            int split = text.offsetByCodePoints(0, 1);
+            ic.commitText(text.substring(0, split), 1);
+            ic.commitText(text.substring(split), 0);
+        } else {
+            ic.commitText(text, 1);
+        }
         ic.endBatchEdit();
     }
 
