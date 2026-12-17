@@ -1,7 +1,7 @@
 {
-  "version": "1.4.5",
-  "created_at": "2026-12-17T10:00:00",
-  "description": "### Panta-Morphe (v1.4.5)\n\n* **Picks kept with automatic English detection**: A candidate picked for a segment (＞ for dainari) stays when typing goes on after it.\n* **Back from the full candidate list**: Tapping the selected segment again with Gboard's full candidate list open brings the keyboard back.\n* **No text written twice**: Moving the cursor out of the sentence no longer writes it again at the new place.\n* **Cursor after corrections**: A correction of the part after the cursor (着て → 来て) no longer moves the cursor to the end, and a quick tap right after typing puts the cursor where text goes in.\n",
+  "version": "1.5.0",
+  "created_at": "2026-12-17T12:00:00",
+  "description": "### Panta-Morphe (v1.5.0)\n\n* **Long-press popups per key**: Each key can have its own long-press popup of symbols or words, set up in the settings with a live preview (drag to reorder, colors that follow the keyboard theme). A slot goes in as a segment of its own, kept as typed, also in the middle of a sentence and with automatic English detection.\n* **Completion in more places**: Word completion also works after symbols and slots, with automatic English detection, and after a segment boundary was moved (iPhone|のかぐや様 → iPhoneの|かぐや様).\n* **Picked values stay**: A word taken from completion (らんま1/2) stays when another segment is selected or the sentence is committed, and a correction no longer changes a segment the user set.\n* **Segment boundaries**: Dragging a boundary left keeps the grown segment as one (ここで|履物を), inserts and completions keep boundaries set by hand, a joined segment whose text did not change opens its candidates, and English keeps its capitals when joined with Japanese.\n* **Full-width symbols kept**: Symbols such as ＞ no longer turn half-width while typing on.\n",
   "download_url": "https://github.com/nanbeimerco/Panta-Morphe/releases/latest/download/Panta-Morphe.mpp",
   "signature_download_url": ""
 }
