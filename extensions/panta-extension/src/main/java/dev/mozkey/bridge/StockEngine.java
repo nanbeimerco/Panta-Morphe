@@ -11,13 +11,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Debug build only: Gboard's own Japanese engine run beside Mozkey for its typing correction
- * on romaji. Gboard's own settings turn it on (Corrections & suggestions > Auto-correction) and
- * let Backspace take a correction back; the delay is a slider MozkeySettingsResourcePatch adds
- * to that screen. It reads only the letters typed, learns nothing, and its model is
+ * Gboard's own Japanese engine run beside Mozkey for its typing correction
+ * on romaji. Experimental and off at first: the switch and the delay are added to Gboard's
+ * auto-correction screen by MozkeySettingsResourcePatch; Backspace takes a correction back as
+ * Gboard's own setting there says. It reads only the letters typed, learns nothing, and its model is
  * the one Gboard itself downloads; without it nothing is corrected.
  *
- * Measuring: lines of letters in typo_probe.txt (the app's external files folder) are answered
+ * Measuring (test build): lines of letters in typo_probe.txt (the app's external files folder) are answered
  * in typo_probe_out.txt when the engine is bound.
  */
 final class StockEngine {
@@ -81,7 +81,7 @@ final class StockEngine {
 
     /** Whether typos are to be corrected; off unless the user turns it on (it takes memory). */
     static boolean on(Context context) {
-        return Settings.debugBuild(context) && gboardPref(context, PREF_ON, false);
+        return gboardPref(context, PREF_ON, false);
     }
 
     /** How long after the last key. */
@@ -96,7 +96,6 @@ final class StockEngine {
 
     /** The slider shows its first step while nothing is stored: the default is stored once. */
     static void storeDefaults(Context context) {
-        if (!Settings.debugBuild(context)) return;
         SharedPreferences p = gboard(context);
         if (!p.contains(PREF_DELAY)) p.edit().putString(PREF_DELAY, DEFAULT_DELAY).apply();
         MozkeyBridge.trace("typo settings on=" + on(context) + " undo=" + gboardPref(context, PREF_UNDO, false)

@@ -1,6 +1,7 @@
 package dev.mozkey.bridge;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.util.AttributeSet;
 import androidx.preference.Preference;
 import java.lang.reflect.Field;
@@ -18,13 +19,18 @@ public final class TypoStatusPreference extends Preference {
         "まだダウンロードされていません。オンにしても打ち間違いは直りません。"
             + "ネットにつないで日本語入力をしばらく使うと、Gboardが自動でダウンロードします。"
             + "端末によっては配信されないこともあります。";
+    private static final String OFFLINE =
+        "ダウンロードされていません。オフラインモードのPantaではダウンロードできないため、"
+            + "オンにしても打ち間違いは直りません。";
 
     public TypoStatusPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
         try {
             StockEngine.storeDefaults(context);  // before the slider below reads them
             String inXml = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "summary");
-            String text = StockEngine.downloaded(context) ? "ダウンロード済み" : MISSING;
+            String text = StockEngine.downloaded(context) ? "ダウンロード済み"
+                : context.checkSelfPermission(android.Manifest.permission.INTERNET)
+                    == PackageManager.PERMISSION_GRANTED ? MISSING : OFFLINE;
             for (Field f : Preference.class.getDeclaredFields()) {
                 if (f.getType() != CharSequence.class) continue;
                 f.setAccessible(true);

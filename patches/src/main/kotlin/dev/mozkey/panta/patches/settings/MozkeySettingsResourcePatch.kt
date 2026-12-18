@@ -3,7 +3,6 @@ package dev.mozkey.panta.patches.settings
 import com.akshaykadam.pixelboard.patches.gboard.shared.ANDROID_NS
 import com.akshaykadam.pixelboard.patches.gboard.shared.GBOARD_PATCHES_SETTINGS_ACTIVITY_CLASS
 import com.akshaykadam.pixelboard.patches.gboard.shared.GBOARD_SETTINGS_XML_PATHS
-import com.akshaykadam.pixelboard.patches.shared.PatchBuildInfo
 import com.akshaykadam.pixelboard.patches.gboard.shared.childElements
 import com.akshaykadam.pixelboard.patches.gboard.shared.setAndroidAttribute
 import com.akshaykadam.pixelboard.patches.shared.Constants.COMPATIBILITY_GBOARD
@@ -39,7 +38,7 @@ internal val mozkeySettingsResourcePatch = resourcePatch(
     compatibleWith(COMPATIBILITY_GBOARD)
 
     finalize {
-        if (PatchBuildInfo.DEBUG) addTypoSettings()
+        addTypoSettings()
         installSettingsIcon()
         document("AndroidManifest.xml").use { manifestDocument ->
             document(GBOARD_SETTINGS_XML_PATHS[0]).use { settingsDocument ->
@@ -55,7 +54,7 @@ internal val mozkeySettingsResourcePatch = resourcePatch(
 }
 
 /**
- * Test build: Gboard's auto-correction screen gets a Japanese part: a switch, off at first and
+ * Gboard's auto-correction screen gets a Japanese part: a switch, off at first and
  * apart from Gboard's own (which is for its other languages), and a slider for how long after
  * the last key a typo is corrected. StockEngine reads both. Between them, whether Gboard has
  * downloaded the model (TypoStatusPreference).
