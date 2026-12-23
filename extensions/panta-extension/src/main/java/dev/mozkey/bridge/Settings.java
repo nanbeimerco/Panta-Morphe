@@ -20,6 +20,10 @@ final class Settings {
     static final String STRIP_MAX_LINES = "strip.max_lines";
     /** The rest of a word not typed yet, shown faintly at the strip's end (SegmentStrip). */
     static final String STRIP_COMPLETION = "strip.completion";
+    /** Words put together by hand (WordOffer): offered on a button, or not looked for. */
+    static final String WORD_REGISTER = "strip.word_register";
+    static final String WORD_ASK = "ask";
+    static final String WORD_OFF = "off";
     /** Lines the strip may grow to while a boundary is dragged (lifted over the app). */
     static final String STRIP_DRAG_LINES = "strip.drag_max_lines";
     /** Not a Mozc config field: the bridge reads it (mozcjni.cc, BracketCursorOn). */
@@ -125,6 +129,10 @@ final class Settings {
             a("1", "2", "3", "4"), a("1行", "2行まで", "3行まで", "4行まで"));
         choice(strip, STRIP_DRAG_LINES, "区切りをドラッグ中の最大行数", "3",
             a("1", "2", "3", "4", "5", "6"), a("1行", "2行まで", "3行まで", "4行まで", "5行まで", "6行まで"));
+
+        Section word = section("単語の登録（実験的）");
+        choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
+            a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
 
         Section glide = section("グライド入力");
         bool(glide, GLIDE_RERANK, "Mozc で候補を選び直す",
