@@ -46,6 +46,23 @@ final class WordPlace {
         return reading.substring(0, reading.length() - lettersAtEnd(reading));
     }
 
+    /**
+     * What the fields begin with: the segment's word and its reading, without letters at the end
+     * and without a particle behind a word of two or more characters (九紋竜は: 九紋竜).
+     */
+    static String[] start(String value, String full) {
+        String r = kana(full), letters = full.substring(r.length()), v = value;
+        if (!letters.isEmpty() && v.endsWith(letters)) v = v.substring(0, v.length() - letters.length());
+        for (String p : PARTICLES) {
+            int n = v.length() - p.length();
+            if (n < 2 || r.length() <= p.length() || !v.endsWith(p) || !r.endsWith(p)) continue;
+            char last = v.charAt(n - 1);
+            if (last >= '\u3041' && last <= '\u309F') break;  // maybe a part of the word (食べに)
+            return new String[] {v.substring(0, n), r.substring(0, r.length() - p.length())};
+        }
+        return new String[] {v, r};
+    }
+
     /** What stays before and behind the word, in readings. */
     static String[] around(String value, String full, String reading) {
         if (full.isEmpty() || reading.isEmpty()) return new String[] {"", ""};

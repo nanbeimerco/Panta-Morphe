@@ -294,6 +294,12 @@ final class WordOfferView extends LinearLayout {
 
     /** What field [i] shows: [from, to) of [text] is being composed, the cursor behind it. */
     void field(int i, boolean on, String text, int from, int to) {
+        field(i, on, text, from, to, false);
+    }
+
+    /** [all]: the whole text is selected. */
+    void field(int i, boolean on, String text, int from, int to, boolean all) {
+        fields[i].all = all;
         fields[i].set(on, text, from, to);
     }
 
@@ -503,7 +509,7 @@ final class WordOfferView extends LinearLayout {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private String text = "", hint = "", note = "";
         private int from, to, fillOn, fillOff, ink, line;
-        private boolean on;
+        private boolean on, all;
         private float focus, scroll;  // 0 .. 1 typed in
         private ValueAnimator anim;
 
@@ -559,7 +565,7 @@ final class WordOfferView extends LinearLayout {
             this.from = from;
             this.to = to;
             share();
-            setContentDescription(name + " " + (t.isEmpty() ? "空" : t) + (on ? "、入力中" : "")
+            setContentDescription(name + " " + (t.isEmpty() ? "空" : t) + (on ? "、入力中" : "") + (all ? "、すべて選択中" : "")
                 + (note.isEmpty() ? "" : "、" + note));
             invalidate();
         }
@@ -584,11 +590,11 @@ final class WordOfferView extends LinearLayout {
 
         /** Scrolled so that the cursor (or, not typed in, the start) shows. */
         private void follow() {
-            float room = getWidth() - 2 * pad(), all = big.measureText(text) + dp(2);
-            float x = on ? big.measureText(text, 0, to) : 0;
+            float room = getWidth() - 2 * pad(), wide = big.measureText(text) + dp(2);
+            float x = on && !all ? big.measureText(text, 0, to) : 0;
             if (x - scroll > room - dp(2)) scroll = x - room + dp(2);
             if (x < scroll) scroll = x;
-            scroll = Math.max(0, Math.min(scroll, Math.max(0, all - room)));
+            scroll = Math.max(0, Math.min(scroll, Math.max(0, wide - room)));
         }
 
         @Override
@@ -628,13 +634,18 @@ final class WordOfferView extends LinearLayout {
                 int n = big.breakText(t, true, Math.max(0, room - big.measureText("…")), null);
                 t = t.substring(0, n) + "…";
             }
+            if (all) {
+                paint.setColor((line & 0x00FFFFFF) | 0x59000000);
+                c.drawRoundRect(x - dp(1), top + sh, x + big.measureText(text) + dp(1), top + sh + bh,
+                    dp(4), dp(4), paint);
+            }
             c.drawText(t, x, y, big);
             paint.setColor(ink);
             if (to > from) {
                 c.drawRect(x + big.measureText(text, 0, from), y + dp(2),
                     x + big.measureText(text, 0, to), y + dp(3.5f), paint);
             }
-            if (on && caretOn) {
+            if (on && caretOn && !all) {
                 float at = x + big.measureText(text, 0, to);
                 paint.setColor(line);
                 c.drawRect(at, top + sh + dp(1), at + dp(2), top + sh + bh - dp(1), paint);

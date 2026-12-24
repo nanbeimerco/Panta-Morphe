@@ -51,5 +51,15 @@ final class CheckButton extends TextView {
         c.scale(scale, scale, cx, cy);
         d.draw(c);
         c.restore();
+        if (Tutorial.guided(Tutorial.BUTTON) < 0) return;
+        // The tutorial asks to touch it: a ring inside that softly comes and goes.
+        float p = Tutorial.pulse(), u = getResources().getDisplayMetrics().density, in = 3.5f * u;
+        ring.setStyle(android.graphics.Paint.Style.STROKE);
+        ring.setStrokeWidth((1.5f + p) * u);
+        ring.setColor((ink & 0x00FFFFFF) | (Math.round(60 + 195 * p) << 24));
+        c.drawRoundRect(in, in, getWidth() - in, getHeight() - in, getHeight(), getHeight(), ring);
+        if (Tutorial.moving()) postInvalidateOnAnimation();
     }
+
+    private final android.graphics.Paint ring = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 }

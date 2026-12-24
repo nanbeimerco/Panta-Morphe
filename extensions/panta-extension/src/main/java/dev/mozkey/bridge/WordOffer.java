@@ -59,6 +59,8 @@ final class WordOffer {
     private static final String[] typed = {"", ""};
     private static final int[] at = {0, 0};
     private static int field = WORD;
+    /** The word as the fields opened with it, all of it selected: typing replaces it. */
+    private static boolean selected;
     private static String composing = "";  // what the field shows of what Gboard is composing
     private static String composingText = "";
     private static int believed = -1;      // where Gboard believes the editor's cursor to be
@@ -267,7 +269,7 @@ final class WordOffer {
                 boolean on = f == field;
                 String c = on ? composing : "";
                 v.field(f, on, typed[f].substring(0, at[f]) + c + typed[f].substring(at[f]),
-                    at[f], at[f] + c.length());
+                    at[f], at[f] + c.length(), on && selected);
             }
         }
     }
@@ -371,12 +373,13 @@ final class WordOffer {
         fromIndex = index;
         fromValue = seg[0];
         fromReading = WordPlace.reading(seg[1], MeltypeBridge::kana);
-        String r = WordPlace.kana(fromReading);
+        String[] start = WordPlace.start(fromValue, fromReading);
         synchronized (LOCK) {
-            typed[WORD] = "";
-            typed[READING] = r;
-            at[WORD] = 0;
-            at[READING] = r.length();
+            typed[WORD] = start[0];
+            typed[READING] = start[1];
+            at[WORD] = start[0].length();
+            at[READING] = start[1].length();
+            selected = !start[0].isEmpty();
             field = WORD;
             composing = composingText = "";
             // Gboard still holds the sentence, until it hears that it is put aside.
@@ -389,6 +392,7 @@ final class WordOffer {
         MozkeyBridge.trace("word from segment " + index + " " + fromValue + " " + fromReading);
         SegmentStrip.putAside();
         set(EDIT);
+        Tutorial.registering(true);
         final boolean poked = SoftCommit.pokeSentence(ims);
         main.postDelayed(() -> {
             if (!fromSegment || state != EDIT) return;
@@ -407,6 +411,7 @@ final class WordOffer {
      */
     private static void leave(String spec, String text) {
         fromSegment = false;
+        Tutorial.registering(false);
         cancelCapture();
         set(NONE);
         InputMethodService ims = SegmentStrip.service();
@@ -450,6 +455,7 @@ final class WordOffer {
                 }
                 if (view != null) view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                 int at = startOf(whole);
+                Tutorial.registered(v, r);
                 leave(spec, at < 0 ? whole : whole.substring(0, at) + place + whole.substring(at + fromValue.length()));
             });
         });
@@ -473,6 +479,7 @@ final class WordOffer {
         synchronized (LOCK) {
             typed[WORD] = value;
             typed[READING] = reading;
+            selected = false;
             at[WORD] = value.length();
             at[READING] = reading.length();
             field = reading.isEmpty() ? READING : WORD;
@@ -493,6 +500,7 @@ final class WordOffer {
         synchronized (LOCK) {
             if (!capturing || draining) return;
             settle();
+            selected = false;
             field = f;
             at[f] = Math.max(0, Math.min(offset, typed[f].length()));
             if (at[f] > 0 && at[f] < typed[f].length()
@@ -515,8 +523,17 @@ final class WordOffer {
     }
 
     private static void insert(String t) {
+        if (!t.isEmpty()) replaceSelected();
         typed[field] = typed[field].substring(0, at[field]) + t + typed[field].substring(at[field]);
         at[field] += t.length();
+    }
+
+    /** Something is typed: it takes the selected word's place. Under LOCK. */
+    private static void replaceSelected() {
+        if (!selected) return;
+        selected = false;
+        typed[field] = "";
+        at[field] = 0;
     }
 
     /** "Back": the word and the reading as they were. */
@@ -606,7 +623,7 @@ final class WordOffer {
     private static void cancelCapture() {
         synchronized (LOCK) {
             if (!capturing) return;
-            capturing = draining = closing = false;
+            capturing = draining = closing = selected = false;
             composing = composingText = "";
             for (int f = WORD; f <= READING; f++) {
                 typed[f] = "";
@@ -623,6 +640,7 @@ final class WordOffer {
             if (state == EDIT && fromSegment) {
                 MozkeyBridge.requestRestore(null);
                 fromSegment = false;
+                Tutorial.registering(false);
                 drop(true);
                 set(NONE);
             } else if (state == EDIT) {
@@ -641,6 +659,7 @@ final class WordOffer {
                 return;
             }
             composingText = text;
+            if (!text.isEmpty()) replaceSelected();
             // Registering from a segment, kana until a candidate is picked.
             composing = text.isEmpty() || (field == WORD && !fromSegment) ? text : compositionReading(text);
         }
@@ -676,6 +695,7 @@ final class WordOffer {
     static void captureDelete(boolean forward) {
         synchronized (LOCK) {
             if (draining || !composing.isEmpty()) return;
+            selected = false;  // Backspace takes only the last character: a part is corrected
             String t = typed[field];
             int a = at[field];
             if (forward ? a >= t.length() : a == 0) return;
@@ -691,6 +711,11 @@ final class WordOffer {
         synchronized (LOCK) {
             if (draining || !composing.isEmpty()) return;
             String t = typed[field];
+            if (selected) {  // to the selection's side, as any text field
+                selected = false;
+                at[field] = n < 0 ? 0 : t.length();
+                n = 0;
+            }
             int left = t.codePointCount(0, at[field]), all = t.codePointCount(0, t.length());
             at[field] = t.offsetByCodePoints(0, Math.max(0, Math.min(all, left + n)));
         }

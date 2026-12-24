@@ -26,6 +26,11 @@ final class LucideIcon extends Drawable {
     static final int X = 8;           // lucide "x"
     static final int BOOK_PLUS = 9;   // lucide "book-plus"
 
+    static final int ROTATE_CCW = 10;     // lucide "rotate-ccw"
+    static final int CHEVRON_RIGHT = 11;  // lucide "chevron-right"
+    static final int DOWNLOAD = 12;       // lucide "download"
+    static final int KEYBOARD = 13;       // lucide "keyboard"
+
     private final Path path = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -49,6 +54,38 @@ final class LucideIcon extends Drawable {
                 path.arcTo(new RectF(9, 9, 20, 20), -90, 180, false);
                 path.lineTo(11, 20);
                 break;
+            case ROTATE_CCW:
+                // M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8  M3 3v5h5
+                path.arcTo(new RectF(3, 3, 21, 21), 180, -270, true);
+                path.arcTo(new RectF(2.25f, 3, 21.75f, 22.5f), -90, -43.9f, false);
+                path.lineTo(3, 8);
+                path.moveTo(3, 3); path.lineTo(3, 8); path.lineTo(8, 8);
+                break;
+            case CHEVRON_RIGHT:
+                // m9 18 6-6-6-6
+                path.moveTo(9, 18); path.lineTo(15, 12); path.lineTo(9, 6);
+                break;
+            case DOWNLOAD:
+                // M12 15V3  M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4  m7 10 5 5 5-5
+                path.moveTo(12, 15); path.lineTo(12, 3);
+                path.moveTo(21, 15); path.lineTo(21, 19);
+                path.arcTo(new RectF(17, 17, 21, 21), 0, 90, false);
+                path.lineTo(5, 21);
+                path.arcTo(new RectF(3, 17, 7, 21), 90, 90, false);
+                path.lineTo(3, 15);
+                path.moveTo(7, 10); path.lineTo(12, 15); path.lineTo(17, 10);
+                break;
+            case KEYBOARD: {
+                // rect 20x16 at 2,4 rx 2;  M7 16h10;  the keys: M10 8h.01 ...
+                path.addRoundRect(new RectF(2, 4, 22, 20), 2, 2, Path.Direction.CW);
+                path.moveTo(7, 16); path.lineTo(17, 16);
+                float[] dots = {6, 8, 10, 8, 14, 8, 18, 8, 8, 12, 12, 12, 16, 12};
+                for (int i = 0; i < dots.length; i += 2) {
+                    path.moveTo(dots[i], dots[i + 1]);
+                    path.lineTo(dots[i] + 0.01f, dots[i + 1]);
+                }
+                break;
+            }
             case ARROW_LEFT:
                 // m12 19-7-7 7-7  M19 12H5
                 path.moveTo(12, 19); path.lineTo(5, 12); path.lineTo(12, 5);

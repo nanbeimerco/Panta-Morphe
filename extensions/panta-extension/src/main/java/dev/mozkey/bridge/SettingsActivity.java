@@ -79,6 +79,15 @@ public final class SettingsActivity extends Activity {
             ic.setSystemBarsAppearance(c.dark ? 0 : light, light);
         }
         prefs.registerOnSharedPreferenceChangeListener(onChange);
+        if (state == null) TutorialActivity.offer(this);
+    }
+
+    private TextView howSummary;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        howSummary.setText(TutorialActivity.summary(this));
     }
 
     @Override
@@ -159,6 +168,12 @@ public final class SettingsActivity extends Activity {
             large.setAlpha(1f - f);
             bar.setBackgroundColor(blend(c.background, c.surfaceHigh, Math.min(1f, y / (float) dp(56))));
         });
+
+        View howRow = dataRow("使い方", true, true, v -> TutorialActivity.open(this, TutorialActivity.HUB));
+        howSummary = (TextView) howRow.getTag();
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.setMargins(dp(16), 0, dp(16), 0);
+        list.addView(howRow, hl);
 
         addDataSection();
 
@@ -980,7 +995,7 @@ public final class SettingsActivity extends Activity {
             pressed = (onSurface & 0x00FFFFFF) | 0x1F000000;
         }
 
-        private static int sys(Context ctx, String name, int fallback) {
+        static int sys(Context ctx, String name, int fallback) {
             try {
                 int id = ctx.getResources().getIdentifier(name, "color", "android");
                 return id != 0 ? ctx.getColor(id) : fallback;

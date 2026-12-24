@@ -31,6 +31,19 @@ public class WordPlaceTest {
         assertEquals("", WordPlace.reading("", KANA));
     }
 
+    /** What the fields open with: a particle and letters behind the word are left out. */
+    @Test public void whatTheFieldsBeginWith() {
+        String[][] all = {{"木漏れ日コーヒー", "こもれびこーひー", "木漏れ日コーヒー", "こもれびこーひー"},
+            {"九紋竜を", "くもんりゅうを", "九紋竜", "くもんりゅう"}, {"九紋竜からは", "くもんりゅうからは", "九紋竜", "くもんりゅう"},
+            {"木の", "きの", "木の", "きの"}, {"食べに", "たべに", "食べに", "たべに"},
+            {"ドルマゲドンX", "どるまげどんX", "ドルマゲドン", "どるまげどん"}, {"九紋竜", "", "九紋竜", ""}};
+        for (String[] a : all) {
+            assertArrayEquals(new String[] {a[2], a[3]}, WordPlace.start(a[0], a[1]));
+        }
+        String[] s = WordPlace.start("九紋竜を", "くもんりゅうを");
+        place("九紋竜を", "くもんりゅうを", s[1], "公紋竜", "K:くもんりゅう:公紋竜|K:を:を");
+    }
+
     private static void place(String value, String full, String reading, String word, String spec) {
         assertEquals(spec, WordPlace.spec(value, full, reading, word).replace('\n', '|').replace('\t', ':'));
     }
