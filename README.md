@@ -168,7 +168,7 @@ QWERTY と記号（?123）のキーごとに、長押しで出すポップアッ
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v29](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v29)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v30](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v30)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so
