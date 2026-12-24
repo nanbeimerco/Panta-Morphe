@@ -130,7 +130,7 @@ final class Settings {
         choice(strip, STRIP_DRAG_LINES, "区切りをドラッグ中の最大行数", "3",
             a("1", "2", "3", "4", "5", "6"), a("1行", "2行まで", "3行まで", "4行まで", "5行まで", "6行まで"));
 
-        Section word = section("単語の登録（実験的）");
+        Section word = section("単語の登録");
         choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
             a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
 

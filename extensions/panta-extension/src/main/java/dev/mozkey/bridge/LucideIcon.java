@@ -24,6 +24,7 @@ final class LucideIcon extends Drawable {
     static final int CHEVRON_UP = 6;  // lucide "chevron-up"
     static final int CHEVRON_DOWN = 7;  // lucide "chevron-down"
     static final int X = 8;           // lucide "x"
+    static final int BOOK_PLUS = 9;   // lucide "book-plus"
 
     private final Path path = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -78,6 +79,21 @@ final class LucideIcon extends Drawable {
                 // M18 6 6 18  m6 6 12 12
                 path.moveTo(18, 6); path.lineTo(6, 18);
                 path.moveTo(6, 6); path.lineTo(18, 18);
+                break;
+            case BOOK_PLUS:
+                // M12 7v6 M9 10h6
+                path.moveTo(12, 7); path.lineTo(12, 13);
+                path.moveTo(9, 10); path.lineTo(15, 10);
+                // M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20
+                path.moveTo(4, 19.5f); path.lineTo(4, 4.5f);
+                path.arcTo(new RectF(4, 2, 9, 7), 180, 90, false);
+                path.lineTo(19, 2);
+                path.arcTo(new RectF(18, 2, 20, 4), -90, 90, false);
+                path.lineTo(20, 21);
+                path.arcTo(new RectF(18, 20, 20, 22), 0, 90, false);
+                path.lineTo(6.5f, 22);
+                path.arcTo(new RectF(4, 17, 9, 22), 90, 180, false);
+                path.lineTo(20, 17);
                 break;
             default:
                 // M20 6 9 17l-5-5

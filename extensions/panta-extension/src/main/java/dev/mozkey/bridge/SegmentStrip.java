@@ -63,7 +63,7 @@ public final class SegmentStrip {
     private static int maxLines = 1;
     private static int dragLines = 3;  // lines the lifted panel may grow to while dragging
     private static int lines = 1;
-    private static TextView kanaButton;
+    private static CheckButton kanaButton;
     private static LinearLayout rightColumn;  // the check button, and under it the "+" (several lines)
     private static PlusView plusView;
     private static boolean tempAscii;
@@ -769,6 +769,26 @@ public final class SegmentStrip {
         if (wrapper != null) wrapper.requestLayout();
     }
 
+    /** The open sentence is put aside while a word is registered from it: not in the strip. */
+    static void putAside() {
+        generation++;
+        segments.clear();
+        completion = null;
+        for (Object t : new Object[] {COMPLETE_TOKEN, TYPO_TOKEN, CALLBACK_TOKEN, THREE_ZENZ_TOKEN, ANALYZE_TOKEN}) {
+            main.removeCallbacksAndMessages(t);
+        }
+        callbackDue = 0;
+        analyzedReadings = null;
+        chosen.clear();
+    }
+
+    private static int selectAgain = -1;
+
+    /** Segment [index] is selected again once the sentence is back. */
+    static void selectAgain(int index) {
+        selectAgain = index;
+    }
+
     private static boolean offering() {
         return WordOffer.showing() && segments.isEmpty() && glidePreview == null;
     }
@@ -776,6 +796,14 @@ public final class SegmentStrip {
     // ------------------------------------------------------------------ logic
 
     private static void refresh() {
+        if (WordOffer.capturing()) return;  // what is composed is a field's, not a sentence
+        if (selectAgain >= 0) {
+            final int again = selectAgain;
+            selectAgain = -1;
+            main.post(() -> {
+                if (again < segments.size() && !"1".equals(segments.get(again)[2])) onSegmentTapped(again);
+            });
+        }
         int gen = ++generation;
         List<String[]> now = parseSegments(MozkeyBridge.segments());
         tempAscii = MozkeyBridge.temporaryAscii();
@@ -1202,6 +1230,18 @@ public final class SegmentStrip {
         MozkeyBridge.trace("strip tap commit");
         MozkeyBridge.requestSubmit(true);
         if (!SoftCommit.pokeCursor(service, 0)) MozkeyBridge.requestSubmit(false);
+    }
+
+    /** The button tapped with a segment selected: a word is registered from it. */
+    private static boolean registerSelected() {
+        if (service == null || !WordOffer.canRegister()) return false;
+        for (int i = 0; i < segments.size(); i++) {
+            if ("1".equals(segments.get(i)[2])) {
+                WordOffer.registerFrom(i, segments.get(i));
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1637,11 +1677,11 @@ public final class SegmentStrip {
             }
         });
         strip.addView(flowScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        kanaButton = new TextView(ctx);
+        kanaButton = new CheckButton(ctx);
         kanaButton.setOnClickListener(x -> {
             keyHaptic(x);
             if (tempAscii) onKanaTapped();
-            else onCommitTapped();
+            else if (!registerSelected()) onCommitTapped();
         });
         rightColumn = new LinearLayout(ctx);
         rightColumn.setOrientation(LinearLayout.VERTICAL);
@@ -1874,13 +1914,13 @@ public final class SegmentStrip {
             kanaButton.setIncludeFontPadding(false);
             if (tempAscii) {
                 kanaButton.setBackground(k.getBackground());
-            } else {  // Lucide "check", 20dp, centred in the 48x36dp button
+            } else {
                 kanaButton.setText("");
-                kanaButton.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
-                    k.getBackground(),
-                    new android.graphics.drawable.InsetDrawable(new LucideIcon(LucideIcon.CHECK, onAccent),
-                        dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))}));
+                kanaButton.setBackground(k.getBackground());
             }
+            // With a segment selected: a word that is not among its candidates is added.
+            boolean adds = !tempAscii && focusedNow >= 0 && WordOffer.canRegister();
+            kanaButton.icon(tempAscii ? -1 : adds ? LucideIcon.BOOK_PLUS : LucideIcon.CHECK, onAccent);
             // A round pill (Material 3 Expressive): 48x36dp, fully rounded.
             kanaButton.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 36)));
             kanaButton.setVisibility(tempAscii || !segments.isEmpty() ? View.VISIBLE : View.GONE);
