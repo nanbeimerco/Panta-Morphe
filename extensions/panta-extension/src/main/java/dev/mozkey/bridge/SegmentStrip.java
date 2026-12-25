@@ -213,6 +213,7 @@ public final class SegmentStrip {
             wrapper.addView(band, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
             wrapper.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
             Glide.attach((Glide.Frame) wrapper, gboardView);
+            FitKeyboard.attach((Glide.Frame) wrapper, gboardView);
             Log.i(TAG, "segment strip attached");
             return wrapper;
         } catch (Throwable t) {
@@ -1588,6 +1589,11 @@ public final class SegmentStrip {
         {0xFF070B18, 0xFF151D36, 0xFFF7BB25},  // Science Ink
     };
 
+    /** The keyboard's own colors are known (read off it, outside Panta's own screens). */
+    static boolean sampled() {
+        return keyboardColors != null;
+    }
+
     /** For the glide's drawing: the strip's palette, Gboard's top in the wrapper, its header row. */
     static int[] colors(Context ctx) {
         return palette(ctx);
@@ -1614,7 +1620,15 @@ public final class SegmentStrip {
     }
 
     static int keyboardTop() {
-        return floatingWidth != 0 || floatHost != null ? -1 : keyboardTopInView;
+        return floating() ? -1 : keyboardTopInView;
+    }
+
+    /**
+     * Gboard's floating keyboard is shown. Not the same as keyboardTop() < 0: the place of a docked
+     * one is not known either until it was opened outside Panta's own screens once.
+     */
+    static boolean floating() {
+        return floatingWidth != 0 || floatHost != null;
     }
 
     static int header() {

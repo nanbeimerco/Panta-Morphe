@@ -180,6 +180,11 @@ final class LongPress {
     private static Popup popup;
     private static final Set<String> traced = new HashSet<>();
 
+    /** The popup has this touch (or what is left of it). */
+    static boolean holding() {
+        return showing || swallowing;
+    }
+
     static void attach(Glide.Frame f, View gboardView) {
         dismiss();
         frame = f;
@@ -650,6 +655,11 @@ final class LongPress {
         Context ctx = frame.getContext();
         showing = true;
         sel = 0;
+        RectF shaped = FitKeyboard.place(keyRect);
+        if (shaped != null) {  // the key is drawn elsewhere
+            keyRect = shaped;
+            heldView = null;
+        }
         int[] pal = SegmentStrip.colors(ctx);
         int[] g = null;
         try { g = PopupColors.get(gboard, pal); } catch (Throwable ignored) {}
@@ -807,7 +817,7 @@ final class LongPress {
             int layer = c.saveLayerAlpha(key.left, key.top, key.right, key.bottom, Math.round(255 * a));
             fill.setColor(keyboardBg);
             fill.setAlpha(255);
-            c.drawRect(key, fill);
+            if (!marks.isEmpty()) c.drawRect(key, fill);  // none (FitKeyboard's): the key stays as it is
             for (int i = 0; i < marks.size(); i++) {
                 c.save();
                 c.translate(at.get(i)[0], at.get(i)[1]);

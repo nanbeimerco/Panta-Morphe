@@ -312,6 +312,10 @@ final class Settings {
         listener = (p, key) -> {
             if (key == null || !key.startsWith("strip.")) MozkeyBridge.setSettings(engineText(app));
             MeltypeBridge.refreshSettings(app);
+            if (FitLayouts.DATA.equals(key)) {
+                FitKeyboard.onSettingsChanged();
+                return;
+            }
             SegmentStrip.onSettingsChanged();
             if (GLIDE_EVAL.equals(key) || GLIDE_EVAL_PAIRS.equals(key)) Glide.onSettingsChanged();
             if (GLIDE_RESCORE.equals(key) && bool(app, GLIDE_RESCORE, false)) GlideLog.rescore(app);

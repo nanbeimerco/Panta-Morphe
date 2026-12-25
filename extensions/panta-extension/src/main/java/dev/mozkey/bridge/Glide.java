@@ -126,6 +126,11 @@ final class Glide {
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !SegmentStrip.onStrip(ev.getX(), ev.getY())) {
                 TutorialNotice.typed();
             }
+            return FitKeyboard.active() ? FitKeyboard.onTouch(ev) : pass(ev);
+        }
+
+        /** A touch on Gboard's own keys: long presses and glides first, then Gboard. */
+        boolean pass(MotionEvent ev) {
             boolean held;
             try {
                 held = LongPress.onTouch(ev);

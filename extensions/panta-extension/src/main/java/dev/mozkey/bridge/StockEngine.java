@@ -72,7 +72,7 @@ final class StockEngine {
     }
 
     /** Gboard's settings: the default preferences of device-protected storage. */
-    private static SharedPreferences gboard(Context context) {
+    static SharedPreferences gboard(Context context) {
         if (gboard == null) {  // getSharedPreferences gives every caller the same object
             Context c = context.isDeviceProtectedStorage() ? context : context.createDeviceProtectedStorageContext();
             gboard = c.getSharedPreferences(context.getPackageName() + "_preferences", Context.MODE_PRIVATE);
@@ -80,7 +80,7 @@ final class StockEngine {
         return gboard;
     }
 
-    private static boolean gboardPref(Context context, String key, boolean def) {
+    static boolean gboardPref(Context context, String key, boolean def) {
         Object v = gboard(context).getAll().get(key);
         return v == null ? def : Boolean.parseBoolean(v.toString());
     }
