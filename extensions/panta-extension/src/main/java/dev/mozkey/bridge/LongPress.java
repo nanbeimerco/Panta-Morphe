@@ -503,7 +503,8 @@ final class LongPress {
             MozkeyBridge.requestSubmit(true);
             if (SoftCommit.pokeCursor(ims, 0)) {
                 MozkeyBridge.trace("longpress: sentence fixed first");
-                commitAfterSubmit(text, inside, SystemClock.uptimeMillis());
+                long now = SystemClock.uptimeMillis();
+                commitAfterSubmit(text, inside, now, now + SUBMIT_WAIT_MS);
                 return;
             }
             MozkeyBridge.requestSubmit(false);
@@ -511,10 +512,24 @@ final class LongPress {
         commit(text, inside);
     }
 
-    private static void commitAfterSubmit(String text, boolean inside, long since) {
+    private static final int SUBMIT_WAIT_MS = 600;
+    private static final int SUBMIT_BUSY_MS = 2000;
+
+    /** [until]: how long the sentence may still be open; longer while the engine is at work. */
+    private static void commitAfterSubmit(String text, boolean inside, long since, long until) {
         main.postDelayed(() -> {
-            if (SoftCommit.sentenceOpen() && SystemClock.uptimeMillis() - since < 600) {
-                commitAfterSubmit(text, inside, since);
+            if (SoftCommit.sentenceOpen()) {
+                long now = SystemClock.uptimeMillis();
+                long end = MozkeyBridge.pokeState() < 0
+                    ? Math.min(since + SUBMIT_BUSY_MS, Math.max(until, now + 150)) : until;
+                if (now < end) {
+                    commitAfterSubmit(text, inside, since, end);
+                    return;
+                }
+                // Typed now, the text would take the sentence's place. The request must not wait
+                // on either: the user's next tap would fix the sentence.
+                MozkeyBridge.trace("longpress: the sentence stays open, nothing typed");
+                MozkeyBridge.requestSubmit(false);
                 return;
             }
             commit(text, inside);

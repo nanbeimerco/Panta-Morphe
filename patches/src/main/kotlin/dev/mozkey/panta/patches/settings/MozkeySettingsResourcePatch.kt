@@ -24,7 +24,7 @@ private const val TYPO_KEY = "panta_typo_correction"
 private const val TYPO_TITLE = "打ち間違いを自動で直す（実験的機能）"
 private const val TYPO_SUMMARY =
     "入力の手が止まると、打ち間違いを自動で直します。正しい文字が変わることもあります。" +
-        "オンにすると、メモリの使用量が約100MB増えます。"
+        "メモリの使用量が約130MB増えます（「Gboardの候補も出す」の分も含みます）"
 private const val TYPO_DELAY_KEY = "panta_typo_correction_delay"
 private const val TYPO_DELAY_ENTRIES = "panta_typo_delay_entries"
 private const val TYPO_DELAY_VALUES = "panta_typo_delay_values"
