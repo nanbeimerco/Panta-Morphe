@@ -420,18 +420,6 @@ public final class MozkeyBridge {
     /** requestCursorEnd's index for "where the user tapped last" (mozcjni.cc kCursorTapped). */
     static final int CURSOR_TAPPED = (1 << 20) + 1;
 
-    /** True while something typed inside a word keeps it cut in two at the cursor. */
-    static boolean wordCut() {
-        if (!bound) return false;
-        try {
-            return nativeWordCut();
-        } catch (UnsatisfiedLinkError e) {
-            return false;  // Older native library
-        }
-    }
-
-    private static native boolean nativeWordCut();
-
     static void requestCursorEnd(int index) {
         if (bound) nativeRequestCursorEnd(index);
     }

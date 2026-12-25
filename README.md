@@ -33,7 +33,7 @@
 
 - **見た目**: 入力中の文に下線は付きません。アプリから見ると、1 文字ごとに本文が書き換わっていきます。
 - **開いている間にできること**: 候補の選択、続けての入力、上段（文節編集バー）での文節・区切りの操作、Zenz の補正は、書き込み済みの範囲をその場で書き換えます。
-- **文の中をタップ**: 文は開いたままで、カーソルがその位置に移ります。そこから打った文字はその位置に入り、文全体はまだ変換し直せます（「今日」のように区切れない漢字語の中をタップした場合は、語の端に移ります）。
+- **文の中をタップ**: 文は開いたままで、カーソルがその位置に移ります。そこから打った文字はその位置に入り、文全体はまだ変換し直せます（「今日」のように区切れない漢字語の中をタップした場合は、語の端に移ります）。英字の語は、1 文字ずつの位置に移れます。
 - **語の途中に足した文字**: 足している間、カーソルはその場所に残ります。漢字の途中に当たるときは、足した文字から語の終わりまでをひらがなで見せ（`山な｜し`）、カーソルが語の外へ出ると全体を変換し直します（`山梨`）。その前にエンターや ✓ を押すと、見えているとおりに確定します。
 - **文が閉じるとき**（書き込まれたテキストはそのまま残ります）:
   - 上段の ✓（文節を選んでいる間は、単語を登録する本のボタンに変わります）
@@ -178,7 +178,7 @@ QWERTY と記号（?123）のキーごとに、長押しで出すポップアッ
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v32](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v32)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v33](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v33)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so

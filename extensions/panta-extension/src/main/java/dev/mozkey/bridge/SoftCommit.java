@@ -353,8 +353,10 @@ public final class SoftCommit extends InputConnectionWrapper {
      */
     /**
      * Gboard sends nothing for a tap where it believed its cursor already (the end of the
-     * sentence), and the engine takes such a tap with the next key. A word something was typed
-     * into (山な|師) is read again as the cursor leaves it (山梨|): that must not wait for a key.
+     * sentence), and the engine takes such a tap with the next key. That must not wait for one:
+     * until then the candidate bar stays the one for the place before (食|べ物: 他, 田), a word
+     * something was typed into (山な|師) is not read again (山梨|), and the strip's check fixes
+     * the sentence with the cursor there.
      */
     private void scheduleLeave(int offset) {
         final SoftCommit self = this;
@@ -362,7 +364,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             synchronized (LOCK) {
                 if (current != self || native_ || start < 0 || WordOffer.capturing()) return;
             }
-            if (!MozkeyBridge.tapPending() || !MozkeyBridge.wordCut()) return;
+            if (!MozkeyBridge.tapPending()) return;
             android.inputmethodservice.InputMethodService ims = SegmentStrip.service();
             if (ims == null) return;
             MozkeyBridge.requestCursorEnd(MozkeyBridge.CURSOR_TAPPED);
