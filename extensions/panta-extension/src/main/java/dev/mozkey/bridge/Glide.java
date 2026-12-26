@@ -123,6 +123,7 @@ final class Glide {
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
             if (injecting) return super.dispatchTouchEvent(ev);
+            GlassLayer.touch(ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !SegmentStrip.onStrip(ev.getX(), ev.getY())) {
                 TutorialNotice.typed();
             }

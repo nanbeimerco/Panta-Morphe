@@ -213,6 +213,16 @@ final class FitKeyboard {
         return grid != null || !held.isEmpty();
     }
 
+    /** The keys on the screen are drawn here. */
+    static boolean fitted() {
+        return grid != null;
+    }
+
+    /** The glass under the keys is another one. */
+    static void redraw() {
+        if (board != null) board.invalidate();
+    }
+
     /** Before each frame the keyboard draws. */
     private static void update() {
         try {
@@ -828,6 +838,9 @@ final class FitKeyboard {
         private final int[] color = new int[FitShape.KEYS];
         private final int[] state = new int[FitShape.KEYS];
 
+        private boolean glass, moving;                 // the keys are glass; one of them still moves
+        private final float[] pulled = new float[2];
+
         Board(Context c) {
             super(c);
         }
@@ -845,10 +858,12 @@ final class FitKeyboard {
                     return;
                 }
                 boolean more = step();
+                glass = c.isHardwareAccelerated() && GlassLayer.fitStart(grid, keys, outlines, paths, area.left, area.top, unit);
+                moving = false;
                 for (int i = 0; i < FitShape.KEYS; i++) key(c, i);
                 if (host != null) host.over(c, outlines, paths);
                 c.restore();
-                if (more) postInvalidateOnAnimation();
+                if (more || moving) postInvalidateOnAnimation();
             } catch (Throwable t) {
                 fail("draw", t);
             }
@@ -861,6 +876,13 @@ final class FitKeyboard {
             c.save();
             if (s != 1) c.scale(s, v.getScaleY(), o.mx, o.my);
             fill.setStyle(Paint.Style.FILL);
+            if (glass) {
+                c.save();
+                c.scale(1 / unit, 1 / unit);
+                moving |= GlassLayer.fitKey(c, grid, i, area.left, area.top, pulled);
+                c.restore();
+                c.translate(pulled[0] / unit, pulled[1] / unit);
+            }
             fill.setColor(colorOf(i));
             c.drawPath(paths[i], fill);
             List<View> in = new ArrayList<>();

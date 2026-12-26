@@ -316,6 +316,10 @@ final class Settings {
                 FitKeyboard.onSettingsChanged();
                 return;
             }
+            if (key != null && key.startsWith("strip.glass_")) {
+                Glass.onSettingsChanged(app);
+                return;
+            }
             SegmentStrip.onSettingsChanged();
             if (GLIDE_EVAL.equals(key) || GLIDE_EVAL_PAIRS.equals(key)) Glide.onSettingsChanged();
             if (GLIDE_RESCORE.equals(key) && bool(app, GLIDE_RESCORE, false)) GlideLog.rescore(app);

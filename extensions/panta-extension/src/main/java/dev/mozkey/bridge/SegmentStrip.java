@@ -214,6 +214,7 @@ public final class SegmentStrip {
             wrapper.addView(strip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripHeight, Gravity.TOP));
             Glide.attach((Glide.Frame) wrapper, gboardView);
             FitKeyboard.attach((Glide.Frame) wrapper, gboardView);
+            GlassLayer.attach((Glide.Frame) wrapper, gboardView);
             Log.i(TAG, "segment strip attached");
             return wrapper;
         } catch (Throwable t) {
@@ -227,6 +228,16 @@ public final class SegmentStrip {
         try {
             if (strip == null || wrapper == null || !wrapper.isAttachedToWindow()) return;
             Tutorial.covered(0);
+            if (GlassLayer.active()) {  // on Panta's own screens too, where the strip keeps away
+                int[] at = new int[2];
+                wrapper.getLocationInWindow(at);
+                int top = insets.contentTopInsets - at[1];
+                if (top < 0 || top >= wrapper.getHeight() - 2) top = -1;
+                if (top != glassTop) {
+                    glassTop = top;
+                    GlassLayer.changed();
+                }
+            }
             if (updateInlineEditorOnMain()) {
                 strip.setVisibility(View.INVISIBLE);
                 if (band != null) band.setVisibility(View.GONE);
@@ -688,6 +699,7 @@ public final class SegmentStrip {
     private static void applyRaise() {
         if (strip == null || lowTop < 0) return;
         float stripTop = lowTop + (highTop - lowTop) * raise;
+        if (GlassLayer.active() && stripTop != strip.getTranslationY()) reglass();
         strip.setTranslationY(stripTop);
         // Show the strip only while there is active content (no blank idle band).
         boolean hasContent = tempAscii || !segments.isEmpty() || glidePreview != null || offering() || noticing();
@@ -695,12 +707,55 @@ public final class SegmentStrip {
         int vis = show ? View.VISIBLE : View.INVISIBLE;
         if (strip.getVisibility() != vis) {
             strip.setVisibility(vis);
+            GlassLayer.redraw();
             if (wrapper != null) wrapper.requestLayout();  // update touchableRegion immediately
         }
         if (band != null) {
             boolean b = show && bandOn && !bandBelow && topCornerPx == 0;
             band.setVisibility(b ? View.VISIBLE : View.GONE);
         }
+    }
+
+    /** The glass shows what lies under it: drawn again where it moved. */
+    static void reglass() {
+        if (strip == null) return;
+        strip.invalidate();
+        GlassLayer.redraw();
+        if (segBand != null) segBand.invalidate();
+        if (kanaButton != null) kanaButton.invalidate();
+        if (plusView != null) plusView.invalidate();
+    }
+
+    /** The glass look's picture is another one: the strip's colours come from it. */
+    static void onGlassReady() {
+        keyboardColors = null;
+        scheduleSample(0);
+        if (strip != null) {
+            reglass();
+            render();
+        }
+    }
+
+    private static int glassTop = -1;  // the docked keyboard's, as the last insets had it
+
+    /** Where Gboard's keyboard is drawn in the wrapper; null: not known (yet). */
+    static Rect keyboardArea() {
+        if (wrapper == null) return null;
+        if (floating()) {
+            if (floatHost != wrapper.getRootView() || floatSeen.isEmpty()) return null;
+            int[] w = new int[2];
+            wrapper.getLocationOnScreen(w);
+            Rect r = new Rect(floatSeen);
+            r.offset(-w[0], -w[1]);
+            return r;
+        }
+        int top = glassTop >= 0 ? glassTop : keyboardTopInView;
+        return top < 0 ? null : new Rect(0, top, wrapper.getWidth(), wrapper.getHeight());
+    }
+
+    /** The keyboard's upper corners, px (Expressive Look), or all of the floating one's. */
+    static int corner() {
+        return floating() ? dp(wrapper.getContext(), FLOAT_RADIUS_DP) : topCornerPx;
     }
 
     /** Raise the strip off Gboard's candidate row (a segment is picked) or lower it over it. */
@@ -1420,6 +1475,12 @@ public final class SegmentStrip {
         if (v == null || keyboardTopInView < 0 || !v.isAttachedToWindow()) return null;
         int w = v.getWidth(), h = v.getHeight();
         if (w <= 0 || h <= keyboardTopInView) return null;
+        if (GlassLayer.active()) {  // Gboard's view has no colours of its own then
+            int[] p = Glass.palette();
+            Context ctx = v.getContext();
+            return new int[] {p[0], p[1], sampleX0 >= 0 ? 0
+                : detectOutlineCorner(v, keyboardTopInView, dp(ctx, 4), dp(ctx, 36), dp(ctx, 24))};
+        }
         final float s = 0.25f;
         int bw = Math.max(1, Math.round(w * s)), bh = Math.max(1, Math.round(h * s));
         Bitmap b = null;
@@ -1662,6 +1723,10 @@ public final class SegmentStrip {
         int lowBg = dk ? mix(chip, 0xFFF7BB25, 0.32f) : mix(chip, 0xFFFFC94D, 0.45f);
         int lowText = dk ? 0xFFFFDC8F : 0xFF5A4100;
         int onAccent = bg;
+        if (GlassLayer.active()) {
+            int ink = Glass.ink();
+            return new int[] {bg, chip, ink, lowBg, ink, Glass.accent(), ink};
+        }
         // Gboard's own long-press popup colours, once read: its highlight is the accent
         int[] g = PopupColors.cachedFor(bg, chip);
         if (g != null) {
@@ -1962,6 +2027,11 @@ public final class SegmentStrip {
             if (segBand != null) segBand.setCornerRadius(dp(ctx, 16));
         }
         if (band != null) band.setBackgroundColor(bg);
+        if (GlassLayer.active()) {
+            float up = floatingWidth > 0 ? dp(ctx, FLOAT_RADIUS_DP) : detached ? dp(ctx, CARD_RADIUS_DP) : topCornerPx;
+            strip.setBackground(new GlassLayer.Ground(strip, up, floatingWidth > 0 || detached ? up : 0));
+            if (band != null) band.setBackground(new GlassLayer.Ground(band, 0, 0));
+        }
     }
 
     private static void render() {
@@ -2061,11 +2131,15 @@ public final class SegmentStrip {
             // The chip's padding is for text chips: here it would cut off the glyph's bottom.
             kanaButton.setPadding(0, 0, 0, 0);
             kanaButton.setIncludeFontPadding(false);
-            if (tempAscii) {
-                kanaButton.setBackground(k.getBackground());
-            } else {
-                kanaButton.setText("");
-                kanaButton.setBackground(k.getBackground());
+            if (!tempAscii) kanaButton.setText("");
+            if (!GlassLayer.active()) kanaButton.setBackground(k.getBackground());
+            if (GlassLayer.active()) {
+                if (glassButton == null || glassFor != kanaButton) {
+                    glassFor = kanaButton;
+                    glassButton = new GlassLayer.Button(kanaButton, dp(ctx, 18), accent, Glass.TINTED);
+                }
+                glassButton.colour(accent, Glass.TINTED);
+                if (kanaButton.getBackground() != glassButton) kanaButton.setBackground(glassButton);
             }
             // With a segment selected: a word that is not among its candidates is added.
             boolean adds = !tempAscii && focusedNow >= 0 && WordOffer.canRegister();
@@ -2075,6 +2149,9 @@ public final class SegmentStrip {
             kanaButton.setVisibility(tempAscii || !segments.isEmpty() ? View.VISIBLE : View.GONE);
         }
     }
+
+    private static GlassLayer.Button glassButton;  // the check button's, kept: it moves
+    private static View glassFor;
 
     /** The "+" under the check button (several lines, when it would not fit after the sentence). */
     static final class PlusView extends View {
@@ -2090,6 +2167,10 @@ public final class SegmentStrip {
             if (b == null) return;
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = dp(getContext(), 12);
             boolean on = b.splitPressed();
+            if (GlassLayer.active()) {
+                b.glassPlus(this, c, cx, cy, on);
+                return;
+            }
             paint.setStyle(on ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
             paint.setStrokeWidth(dp(getContext(), 1.5f));
             paint.setColor(on ? b.splitTonalColor() : b.splitColor());
