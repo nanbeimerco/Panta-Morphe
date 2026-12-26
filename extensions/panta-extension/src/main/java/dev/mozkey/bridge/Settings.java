@@ -194,7 +194,7 @@ final class Settings {
         bool(conv, COMMIT_CONVERTED, "確定するときは変換してから",
             "ひらがなが残っているときにエンターや✓を押しても、変換した文字で確定します", true);
         bool(conv, HOLD_ON_DELETE, "消している間は変換しない",
-            "バックスペースで消した文節をひらがなに戻します。続きを打つと、また変換します", false);
+            "バックスペースで消している間は、変換し直しません。助詞や送りがなだけを消したときは、漢字を残します。続きを打つと、また変換します", false);
         choice(conv, "punctuation_method", "句読点", "TOUTEN_KUTEN",
             a("TOUTEN_KUTEN", "COMMA_PERIOD", "TOUTEN_PERIOD", "COMMA_KUTEN"),
             a("、。", "，．", "、．", "，。"));
