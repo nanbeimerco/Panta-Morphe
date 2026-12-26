@@ -22,7 +22,7 @@
 - **液体ガラス**: キーボードの後ろに絵や自分の写真を敷き、その上のキーを、後ろが屈折して見えるガラスにします。Android 13 以降で使えます。テーマの 1 つなので、選ばなければこれまでと同じ見た目です（[詳しく](#液体ガラス)）
 - **打ち間違いの自動修正（実験的）**: QWERTY のローマ字入力で、打つ手が止まると打ち間違いを自動で直します（`dekirkoto → できること`）。既定はオフです（[詳しく](#打ち間違いの自動修正実験的機能)）
 - **グライド入力（Sumire）**: ローマ字 QWERTY をなぞって日本語を入力（[KazumaProject/JapaneseKeyboard](https://github.com/KazumaProject/JapaneseKeyboard) の Sumire エンジン、端末内で動作）。Gboard の「グライド入力」「グライド軌跡」の設定に従います。候補は Mozc の変換コストで選び直します（設定の「日本語入力」> グライド入力 でオフにできます）
-- **日英自動判別（Meltype・実験的）**: QWERTY のローマ字入力・物理キーボードで、`google` や `I want` などの英語を自動で判別して英字のまま入力します（[Meltype](https://github.com/yksr-melt/Meltype) の判別処理を移植、端末内で動作）。`iphone → iPhone` のような固有名詞の大文字・小文字の補正と、文節編集バーでの英字・かなの切り替えの学習も行います。12キー・グライド入力には影響しません（実験的な機能のため初期設定はオフです。設定の「日本語入力」> 日英自動判別 でオンにできます）
+- **日英自動判別（Meltype・実験的）**: QWERTY のローマ字入力・物理キーボードで、`google` や `I want` などの英語を自動で判別して英字のまま入力します（[Meltype](https://github.com/yksr-melt/Meltype) の判別処理を移植、端末内で動作）。`iphone → iPhone` のような固有名詞の大文字・小文字の補正と、文節編集バーでの英字・かなの切り替えの学習も行います。`v1.10`・`120,000円` のような数字の間の「.」「,」は半角になり、英字モードで打った文字は打ったとおりに残ります。12キー・グライド入力には影響しません（実験的な機能のため初期設定はオフです。設定の「日本語入力」> 日英自動判別 でオンにできます）
 - **軽量なパッチ本体（約 11 MB）**:
   - 実行バイナリ（strip 済み `libmozkey.so` / `libzenz.so` / `libsumire.so`）は `.mpp` 経由で APK 内 `lib/arm64-v8a/` に配置（Android 10〜16 の SELinux W^X 制約に準拠）。グライド用モデル（約 3.3 MB）は APK 内 `assets/mozkey/glide/`、日英自動判別の辞書（約 1.4 MB）は `assets/mozkey/meltype/` に同梱
   - 重い辞書データ **`mozc.data`（約 19 MB）** と AI モデル **`zenz-v3.2-small-Q5_K_M.gguf`（約 74 MB）** は GitHub Releases（`v1.0.0`）に分離配置し、アプリ内「日本語入力」からワンタップ取得（SHA-256 検証付き）またはローカルファイル（SAF）取り込みが可能
@@ -124,7 +124,7 @@ Gboard の日本語 12 キーの並びと形を、自分の指に合わせて変
 - **測るときの点線**: 標準のキーの位置を点線で表示します。「点線を消す」「文字を隠す」で消せます。
 - **調整する**: 一覧で形の名前を押すと、キーをドラッグして動かしたり、傾きと大きさを変えたりできます。まわりのキーは、潰れないようによけます。見本を調整すると、写しが「自分の形」に入ります。
 - **標準のキーになるとき**: 横向きなどの横に広いキーボード、フローティングキーボード、TalkBack の使用中は、Gboard の標準の形で表示します。
-- **対象**: Gboard 18.8.3 の日本語 12 キーです。QWERTY の形は変わりません。
+- **対象**: Gboard 18.8.3 の日本語 12 キーです。Gboard の「三状態キーボードの使用」は、オンでもオフでも使えます。QWERTY の形は変わりません。
 
 ### 液体ガラス
 
@@ -233,7 +233,7 @@ QWERTY と記号（?123）のキーごとに、長押しで出すポップアッ
 
 ## ソースからのビルド
 
-1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v34](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v34)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
+1. ネイティブライブラリとグライド用モデルを以下へ配置します（`libmozkey.so` は [native-libs-v35](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v35)、その他は [native-libs-v15](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/native-libs-v15) から取得可能）：
    ```text
    patches/src/main/resources/panta/libs/arm64-v8a/libmozkey.so
    patches/src/main/resources/panta/libs/arm64-v8a/libzenz.so
