@@ -751,7 +751,7 @@ final class GlassLayer extends View {
         private final Glass.Piece g = new Glass.Piece();
         private final float radius;
         private int milk;
-        private float dense, p, speed, hx = -1, hy;
+        private float dense, p, speed, hx = -1, hy, room = 7;
         private boolean down;
         private long last;
 
@@ -760,6 +760,13 @@ final class GlassLayer extends View {
             this.radius = radius;
             this.milk = milk;
             this.dense = dense;
+        }
+
+        /** There are [dp] around it for its shadow. */
+        void room(float dp) {
+            if (room == dp) return;
+            room = dp;
+            invalidateSelf();
         }
 
         void colour(int milk, float dense) {
@@ -810,6 +817,7 @@ final class GlassLayer extends View {
             float d = host.getResources().getDisplayMetrics().density, grow = 2 * d * p * Glass.look(host.getContext()).pull;
             g.box.inset(-grow, -grow);
             g.round(radius + grow);
+            g.room = Math.max(1, room - grow / d);
             g.milk = milk;
             g.dense = dense;
             g.press = Math.max(0, p);

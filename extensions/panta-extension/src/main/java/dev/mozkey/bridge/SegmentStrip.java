@@ -1794,10 +1794,21 @@ public final class SegmentStrip {
         // As tall as the strip, so the chips sit in its middle (equal space above and below).
         segScroll.addView(segRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.MATCH_PARENT));
-        strip.addView(segScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        // The shadows of the segments and of the check button go a little beyond them. So the views
+        // around them reach into the strip's own padding, and pad themselves by as much: nothing moves.
+        int room = dp(ctx, SHADOW_DP);
+        strip.setClipToPadding(false);
+        segRow.setClipChildren(false);
+        segScroll.setClipChildren(false);
+        segScroll.setClipToPadding(false);
+        segScroll.setPadding(room, 0, 0, 0);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        slp.leftMargin = -room;
+        strip.addView(segScroll, slp);
         flowScroll = new android.widget.ScrollView(ctx);
         flowScroll.setVerticalScrollBarEnabled(false);
-        flowScroll.setPadding(0, dp(ctx, 4), 0, dp(ctx, 4));
+        flowScroll.setPadding(room, dp(ctx, 4), room, dp(ctx, 4));
+        flowScroll.setClipChildren(false);
         flowScroll.setClipToPadding(false);
         segBand = new SegmentBand(ctx, new SegmentBand.Host() {
             @Override
@@ -1825,7 +1836,10 @@ public final class SegmentStrip {
                 onCompletionLongPressed();
             }
         });
-        strip.addView(flowScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        flp.leftMargin = -room;
+        flp.rightMargin = -room;
+        strip.addView(flowScroll, flp);
         kanaButton = new CheckButton(ctx);
         kanaButton.setOnClickListener(x -> {
             keyHaptic(x);
@@ -1842,9 +1856,12 @@ public final class SegmentStrip {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 40));
         plp.topMargin = dp(ctx, 6);
         rightColumn.addView(plusView, plp);
+        rightColumn.setClipChildren(false);
+        rightColumn.setClipToPadding(false);
+        rightColumn.setPadding(room, 0, room, 0);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.setMarginStart(dp(ctx, 6));
+            ViewGroup.LayoutParams.MATCH_PARENT);
+        clp.rightMargin = -room;
         strip.addView(rightColumn, clp);
         offerView = WordOffer.view(ctx);
         offerView.setVisibility(View.GONE);
@@ -1952,6 +1969,9 @@ public final class SegmentStrip {
             margin = maxLines == 1 && chipHeight < dp(ctx, 48) ? dp(ctx, 4) : dp(ctx, 8);
         }
         int height = margin + want * chipHeight + (want - 1) * dp(ctx, 4);
+        float density = ctx.getResources().getDisplayMetrics().density;
+        segBand.setRoom(Math.min(SHADOW_DP, margin / 2f / density));
+        buttonRoom = Math.min(SHADOW_DP, (height / density - 36) / 2);
         if (want != lines || height != stripHeight) {
             lines = want;
             stripHeight = height;
@@ -2139,6 +2159,7 @@ public final class SegmentStrip {
                     glassButton = new GlassLayer.Button(kanaButton, dp(ctx, 18), accent, Glass.TINTED);
                 }
                 glassButton.colour(accent, Glass.TINTED);
+                glassButton.room(buttonRoom);
                 if (kanaButton.getBackground() != glassButton) kanaButton.setBackground(glassButton);
             }
             // With a segment selected: a word that is not among its candidates is added.
@@ -2150,6 +2171,9 @@ public final class SegmentStrip {
         }
     }
 
+    /** The strip's padding at its sides (at least), and the gap between the segments and the check button. */
+    private static final int SHADOW_DP = 6;
+    private static float buttonRoom = SHADOW_DP;
     private static GlassLayer.Button glassButton;  // the check button's, kept: it moves
     private static View glassFor;
 

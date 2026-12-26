@@ -489,7 +489,7 @@ final class SegmentBand extends View {
         } else {
             float content = restFlow != null ? restFlow.width : 0;
             View sc = scroller();
-            int viewport = sc != null ? sc.getWidth() : 0;
+            int viewport = sc != null ? sc.getWidth() - sc.getPaddingLeft() - sc.getPaddingRight() : 0;
             w = Math.max((int) Math.ceil(content), viewport);
             h = MeasureSpec.getSize(hSpec);
             if (MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED) h = Math.round(chipH);
@@ -1193,6 +1193,13 @@ final class SegmentBand extends View {
 
     private int dragLines = 3;
 
+    /** There are [dp] around the segments for their shadows. */
+    void setRoom(float dp) {
+        if (slab.room == dp) return;
+        slab.room = dp;
+        invalidate();
+    }
+
     void setCornerRadius(float r) {
         if (Math.abs(r - outer) < 0.5f) return;
         outer = r;
@@ -1386,7 +1393,7 @@ final class SegmentBand extends View {
             if (restFlow == null || sc == null) return;
             float[] sp = restFlow.first(pos);
             if (sp == null) return;
-            sc.scrollTo(Math.max(0, Math.round(sp[0] - sc.getWidth() / 2f)), 0);
+            sc.scrollTo(Math.max(0, Math.round(sp[0] - (sc.getWidth() - sc.getPaddingLeft() - sc.getPaddingRight()) / 2f)), 0);
         });
     }
 

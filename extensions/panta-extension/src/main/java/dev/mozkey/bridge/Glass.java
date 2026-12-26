@@ -1000,20 +1000,21 @@ final class Glass {
         + "  }";
 
     private static final String SHADER = HEAD
+        + "uniform float room;\n"  // how far out its shadow may go
         + "uniform float4 box, rad;\n" // the piece; its corners: top left, top right, bottom right, bottom left
         + "half4 main(float2 p) {\n"
         + "  float2 h = (box.zw - box.xy) * .5, q = p - (box.xy + box.zw) * .5;\n"
         + "  float r = q.x < 0. ? (q.y < 0. ? rad.x : rad.w) : (q.y < 0. ? rad.y : rad.z);\n"
         + "  float2 s = float2(q.x < 0. ? -1. : 1., q.y < 0. ? -1. : 1.), w = abs(q) - h + r;\n"
         + "  float d = min(max(w.x, w.y), 0.) + length(max(w, 0.)) - r;\n"
-        + "  if (d > 7. * px) return half4(0.);\n"
+        + "  if (d > room) return half4(0.);\n"
         // Which way out: straight at the sides, turning over the corner, without a step between.
         + "  float2 v = max(abs(q) - h + min(max(r, bezel), min(h.x, h.y)), 0.);\n"
         + "  float2 n = v * s / max(length(v), .001);\n"
         + BODY
         + "  float in_ = clamp(.5 - d, 0., 1.);\n"
         + "  float shade = .20 * exp(-max(d, 0.) / (2.2 * px)) * clamp(.55 - .45 * lit, 0., 1.);\n"
-        + "  return half4(half3(clamp(c, 0., 1.)) * in_, in_ + (1. - in_) * shade * smoothstep(7. * px, 4. * px, d));\n"
+        + "  return half4(half3(clamp(c, 0., 1.)) * in_, in_ + (1. - in_) * shade * smoothstep(room, .57 * room, d));\n"
         + "}\n";
 
     /** For any shape, which the canvas cuts out: its depth is in a GlassField. */
@@ -1125,7 +1126,8 @@ final class Glass {
                 s.setFloatUniform("dyeRound", g.dyeRound);
             }
             paint.setShader(s);
-            float out = 7 * scale;
+            float out = g.room * scale;
+            s.setFloatUniform("room", out);
             c.drawRect(g.box.left - out, g.box.top - out, g.box.right + out, g.box.bottom + out, paint);
         }
 
@@ -1175,6 +1177,7 @@ final class Glass {
         float dense;                // and how much
         float tx, ty, press;        // where it is touched, and how much (0..1)
         boolean lens;               // in a popup: blurred as set for those
+        float room = 7;             // how far its shadow may go, dp: gone before something cuts it off
         // Coloured shapes under a lens, on the canvas: their borders, their colours, their corners.
         final float[] dyed = new float[4 * UNDER], dye = new float[4 * UNDER];
         float dyeRound;
