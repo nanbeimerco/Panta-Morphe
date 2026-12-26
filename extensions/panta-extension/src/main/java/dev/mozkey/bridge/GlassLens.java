@@ -8,6 +8,9 @@ import android.graphics.Path;
  * The one piece of glass that moves in a popup: over the choice of a long press, or over the place
  * where a sentence is cut. It rises when it comes, goes after the finger, and grows longer with its
  * speed. What letters lie under it are its caller's to draw, larger, within [shape].
+ *
+ * These ways are those of GlassTabBar in github.com/bilalgursen/liquid-glass, which has them from
+ * github.com/unzoid/liquid-glass (both MIT; notices: THIRD_PARTY_NOTICES.md, 8).
  */
 final class GlassLens {
     final Glass.Piece g = new Glass.Piece();

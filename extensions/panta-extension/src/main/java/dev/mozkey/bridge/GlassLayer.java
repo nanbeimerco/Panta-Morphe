@@ -521,7 +521,10 @@ final class GlassLayer extends View {
         return k.held >= 0 && Math.hypot(fx - k.box.centerX(), fy - k.box.centerY()) < 1.5f * Math.max(k.box.width(), k.box.height());
     }
 
-    /** One step of [k]'s light and pull, the finger being at ([fx], [fy]); true while it still moves. */
+    /**
+     * One step of [k]'s light and pull, the finger being at ([fx], [fy]); true while it still moves.
+     * After the pressed glass of github.com/Glass-HQ/liquid-glass (MIT; notice: THIRD_PARTY_NOTICES.md, 8).
+     */
     private boolean move(Key k, float dt, float fx, float fy) {
         boolean down = pressed(k);
         if (down && !k.down) {

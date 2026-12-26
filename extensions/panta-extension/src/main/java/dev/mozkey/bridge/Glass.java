@@ -946,7 +946,11 @@ final class Glass {
         + "uniform float px, bezel, bend, fringe, shine, glow, touchTint;\n"
         + "uniform float4 milk, touch;\n";  // touch: x, y, how much, how wide
 
-    /** From d (outside > 0), n (the way out), q (from the middle) to the colour c. */
+    /**
+     * From d (outside > 0), n (the way out), q (from the middle) to the colour c. The bend at the rim
+     * is Glisse's (github.com/0kzh/glisse, MIT) as github.com/bilalgursen/liquid-glass (MIT) has it;
+     * the light under a press follows Glass HQ's. Notices: THIRD_PARTY_NOTICES.md, 8.
+     */
     private static final String BODY =
         "  float t = clamp(1. + d / bezel, 0., 1.);\n"
         + "  float2 at = p + org - q * .05;\n"
