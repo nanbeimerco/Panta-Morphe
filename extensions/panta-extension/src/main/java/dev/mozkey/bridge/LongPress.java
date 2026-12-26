@@ -549,6 +549,8 @@ final class LongPress {
         // a mark left from an earlier commit (Enter in Gboard's search box) must not act on this
         SoftCommit.dropCommitMarks();
         ic.beginBatchEdit();
+        // Gboard's own composing text would be replaced by the slot's: it is fixed as shown first.
+        if (InputMode.simple()) ic.finishComposingText();
         if (inside) {
             // the opening bracket, then the closing one with the cursor left before it
             int split = text.offsetByCodePoints(0, 1);

@@ -161,6 +161,7 @@ final class Glide {
         frame = f;
         gboard = gboardView;
         LongPress.attach(f, gboardView);
+        if (InputMode.simple()) return;  // it types through Mozkey
         if (!DataAssets.hasAsset(f.getContext(), ASSET_SGM)) return;  // built without glide
         if (overlay == null || overlay.getContext() != f.getContext()) overlay = new Overlay(f.getContext());
         if (overlay.getParent() instanceof ViewGroup) ((ViewGroup) overlay.getParent()).removeView(overlay);
