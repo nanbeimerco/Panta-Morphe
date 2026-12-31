@@ -29,6 +29,8 @@ public class EnterKeyTest {
         final StringBuilder text = new StringBuilder();
         int s, e, cs = -1, ce = -1;
         int enterCount;
+        int actions, lastAction = -1;
+        @Override public boolean performEditorAction(int action) { actions++; lastAction = action; return true; }
         int lastEnterCursor = -1;
 
         FakeEditor(View v) {
@@ -233,6 +235,93 @@ public class EnterKeyTest {
         assertFalse(t.armed());
         assertFalse(t.move(100f, 260f));
         assertFalse(t.end());
+    }
+
+    // Only isBound() is simulated. The rest of the bridge still uses its no-native test hooks.
+    @org.robolectric.annotation.Implements(value = MozkeyBridge.class, isInAndroidSdk = false)
+    public static class BoundEngine {
+        @org.robolectric.annotation.Implementation
+        public static boolean isBound() { return true; }
+    }
+
+    public static class DirectIme extends android.inputmethodservice.InputMethodService {
+        final android.view.inputmethod.EditorInfo info = new android.view.inputmethod.EditorInfo();
+        int pokes;
+        @Override public android.view.inputmethod.EditorInfo getCurrentInputEditorInfo() { return info; }
+        @Override public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) { pokes++; }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(shadows = BoundEngine.class)
+    public void directEditorCallsUseUpstreamCommitAndOnlySubmitOnce() throws Exception {
+        DirectIme ime = org.robolectric.Robolectric.buildService(DirectIme.class).get();
+        ime.info.inputType = android.text.InputType.TYPE_CLASS_TEXT;
+        java.lang.reflect.Field service = SegmentStrip.class.getDeclaredField("service");
+        service.setAccessible(true);
+        Object previous = service.get(null);
+        service.set(null, ime);
+        try {
+            assertTrue(MozkeyBridge.isBound());
+            SoftCommit.testEnterMode = Settings.ENTER_COMMIT;
+            sc.setComposingText("今日", 1);
+            report(2);
+            assertTrue(sc.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND));
+            assertEquals(0, app.actions);
+            assertEquals(2, ime.pokes);
+            assertTrue(sc.commitText("今日", 1)); // fake the engine reply
+            assertTrue(sc.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND));
+            assertEquals(1, app.actions);
+
+            SoftCommit.testEnterMode = Settings.ENTER_SWIPE;
+            sc.setComposingText("空", 1);
+            report(3);
+            assertTrue(sc.commitText("\n", 1));
+            assertEquals("今日空", app.text.toString());
+            assertEquals(4, ime.pokes);
+            for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+                assertTrue(sc.sendKeyEvent(new KeyEvent(0, 0, action, KeyEvent.KEYCODE_ENTER, 0, 0,
+                    -1, 0, KeyEvent.FLAG_SOFT_KEYBOARD)));
+            }
+            assertEquals(6, ime.pokes);
+            assertEquals(0, app.enterCount);
+            SoftCommit.testEnterMode = Settings.ENTER_NEWLINE;
+            assertTrue(sc.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND));
+            assertEquals(2, app.actions);
+            assertEquals(6, ime.pokes);
+        } finally {
+            service.set(null, previous);
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(shadows = BoundEngine.class)
+    public void addressBarCommitsBeforeGoAndSearch() throws Exception {
+        DirectIme ime = org.robolectric.Robolectric.buildService(DirectIme.class).get();
+        java.lang.reflect.Field service = SegmentStrip.class.getDeclaredField("service");
+        service.setAccessible(true);
+        Object previous = service.get(null);
+        service.set(null, ime);
+        try {
+            SoftCommit.testEnterMode = Settings.ENTER_COMMIT;
+            ime.info.inputType = 0x280011;
+            for (int action : new int[] {android.view.inputmethod.EditorInfo.IME_ACTION_GO,
+                    android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH}) {
+                ime.info.imeOptions = 0x12000000 | action;
+                int sent = app.actions;
+                sc.setComposingText("今日", 1);
+                report(2 * (sent + 1));
+                assertTrue(sc.performEditorAction(action));
+                assertEquals(sent, app.actions);
+                assertTrue(sc.commitText("今日", 1)); // synthetic engine reply
+                assertTrue(sc.performEditorAction(action));
+                assertEquals(sent + 1, app.actions);
+                assertEquals(action, app.lastAction);
+                assertEquals(0, app.enterCount);
+            }
+            assertEquals("今日今日", app.text.toString());
+        } finally {
+            service.set(null, previous);
+        }
     }
 
     // ---- SoftCommit Enter modes ----

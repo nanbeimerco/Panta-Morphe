@@ -66,8 +66,11 @@ public final class PackedWordSet {
             if (end < 0) end = len;
             int lineEnd = end;
             if (firstField) {
-                int tab = text.indexOf('\t', at);
-                if (tab >= 0 && tab < lineEnd) lineEnd = tab;
+                // A long run of tab-free lines must not rescan the rest of the
+                // dictionary for each word (e.g. names followed by katakana).
+                int tab = at;
+                while (tab < lineEnd && text.charAt(tab) != '\t') tab++;
+                lineEnd = tab;
             }
             int s = at;
             while (s < lineEnd && text.charAt(s) <= ' ') s++;

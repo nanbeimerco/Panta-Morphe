@@ -10,6 +10,8 @@ import java.util.List;
 import org.junit.Test;
 
 /** The band's 元に戻す after a join: only the join is taken back. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner.class)
+@org.robolectric.annotation.Config(sdk = 34, manifest = org.robolectric.annotation.Config.NONE)
 public class BandUndoTest {
     private static final String[] JOINED = {"公園で会う", "予定"}, JOINED_R = {"こうえんであう", "よてい"};
 

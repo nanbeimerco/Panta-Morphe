@@ -14,8 +14,11 @@ import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
+import android.view.inputmethod.EditorInfo;
+import android.inputmethodservice.InputMethodService;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.io.File;
@@ -66,6 +69,7 @@ final class Glide {
     // ---- keys (wrapper coordinates: the key views, which reach past the key as drawn)
     private static final Map<Character, RectF> keys = new HashMap<>();
     private static RectF backspace;
+    private static boolean deleteKeyRecognized;
     private static final RectF letters = new RectF();
     private static String layoutKey = "";
     private static String lastKeysTrace = "";
@@ -77,15 +81,46 @@ final class Glide {
     // ---- touch
     private static final int IDLE = 0, TRACK = 1, GLIDE = 2, SWALLOW = 3;
     /**
-     * Shorter than this from touch to release is a tap whose finger slid, not a glide (recorded:
-     * slid taps took 72 to 93 ms, the shortest real glide 219 ms). A second finger within this time
-     * is typing with two fingers.
+     * Treat brief movement as tap drift unless the path traversed several keys.
+     * A second finger within this interval still means two-finger typing.
      */
     private static final long SHORT_GLIDE_MS = 150;
     private static int state = IDLE;
     private static float downX, downY;
     private static long tBase;              // event times are kept relative to the touch's start
     private static boolean injecting;
+    // Only the active stroke may deliver delayed input. A restarted connection
+    // may reuse the same EditorInfo and a new keyboard may reuse the same IME.
+    private static TouchTarget gesture;
+
+    private static final class TouchTarget {
+        final Frame keyboard = frame;
+        final View board = gboard;
+        final InputMethodService ime;
+        final EditorInfo field;
+        final InputConnection connection;
+        final int fieldId, inputType;
+        final char first;
+        final RectF bounds;
+
+        TouchTarget(InputMethodService ime, EditorInfo field, char first) {
+            this.ime = ime;
+            this.field = field;
+            this.fieldId = field.fieldId;
+            this.inputType = field.inputType;
+            this.connection = ime.getCurrentInputConnection();
+            this.first = first;
+            this.bounds = new RectF(keys.get(first));
+        }
+
+        boolean current() {
+            return this == gesture && keyboard != null && frame == keyboard && gboard == board
+                    && keyboard.isShown() && ime == SegmentStrip.service()
+                    && field == ime.getCurrentInputEditorInfo() && fieldId == field.fieldId
+                    && inputType == field.inputType && EditorPolicy.interactive(ime)
+                    && connection != null && connection == ime.getCurrentInputConnection();
+        }
+    }
 
     // ---- glide
     private static final List<float[]> seg = new ArrayList<>();      // {x, y, t} of this part
@@ -110,6 +145,50 @@ final class Glide {
 
     /** The wrapper over Gboard's view: hands touches to the glide first. */
     static final class Frame extends FrameLayout {
+        private final PhraseSwipe erase = new PhraseSwipe(this);
+        private int lesson; // target ID only, never keep a dismissed activity alive
+        private boolean swallowing;
+
+        // Route touches only while the optional lesson owns its exact target.
+        // Let the language switch and the keyboard picker keep working.
+        private boolean teaching(MotionEvent ev) {
+            int a=ev.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){lesson=0;swallowing=false;}
+            if(!swallowing && a!=MotionEvent.ACTION_DOWN)return false;
+            TapCoach now=TapCoach.current(SegmentStrip.service());
+            boolean held=swallowing;
+            if(held && (now==null || lesson!=now.targetId())){
+                // Do not deliver the remainder of a cancelled gesture to the next editor.
+                lesson=0;
+                if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL)swallowing=false;
+                return true;
+            }
+            if(now==null)return false;
+            if(a==MotionEvent.ACTION_DOWN || a==MotionEvent.ACTION_POINTER_DOWN){
+                if(!scanKeys() || !japanese() || !romaji() || !qwertyOrder()){
+                    now.layoutHelp();return held;
+                }
+                int i=ev.getActionIndex();
+                float x=ev.getX(i),y=ev.getY(i);
+                if(SegmentStrip.onStrip(x,y) || letterAt(x,y)==0 && !onNumberRow(x,y))return held;
+                int id=now.targetId();
+                if(now.down(ev,keys,getResources().getDisplayMetrics().density)){
+                    lesson=id;swallowing=true;return true;
+                }
+                return held;
+            }
+            now.finishContact(ev);
+            if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){lesson=0;swallowing=false;}
+            return true;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            lesson=0;swallowing=false;
+            erase.reset();
+            super.onDetachedFromWindow();
+        }
+
         Frame(Context c) {
             super(c);
         }
@@ -117,14 +196,30 @@ final class Glide {
         @Override
         protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(visibility);
+            if (visibility != VISIBLE) {
+                lesson=0;swallowing=false;
+                if (erase != null) erase.stop();
+                SoftCommit.qwertyKey(null, false);
+                if (this == frame) {
+                    LiveTyping.end();
+                    clearPrevious();
+                    gesture = null;
+                    main.removeCallbacks(TICK);
+                    ++generation;
+                    state = IDLE;
+                }
+                SegmentStrip.invalidatePick();
+            }
             TutorialNotice.window(visibility == VISIBLE);
         }
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
             if (injecting) return super.dispatchTouchEvent(ev);
+            if(teaching(ev))return true;
             GlassLayer.touch(ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !SegmentStrip.onStrip(ev.getX(), ev.getY())) {
+                SegmentStrip.invalidatePick();
                 TutorialNotice.typed();
             }
             return FitKeyboard.active() ? FitKeyboard.onTouch(ev) : pass(ev);
@@ -140,6 +235,29 @@ final class Glide {
                 swiped = false;
             }
             if (swiped) return true;
+            if (erase.route(ev)) return true;
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) SoftCommit.newTouch();
+            int action = ev.getActionMasked();
+            scannedKeys = false;
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int idx = ev.getActionIndex();
+                float x = ev.getX(idx), y = ev.getY(idx);
+                if (!SegmentStrip.onStrip(x, y)) {
+                    try {
+                        classifyKey(x, y);
+                        if (action == MotionEvent.ACTION_DOWN && this == frame &&
+                                scannedKeys &&
+                                deleteKeyRecognized && backspace.contains(x,y) &&
+                                erase.start(ev,keyWidth(),keyHeight())) {
+                            state = IDLE;
+                            gesture = null;
+                            return true;
+                        }
+                    } catch (RuntimeException unavailable) {
+                        SoftCommit.qwertyKey(null, false);
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL) SoftCommit.qwertyKey(null, false);
             boolean held;
             try {
                 held = LongPress.onTouch(ev);
@@ -147,7 +265,10 @@ final class Glide {
                 Log.e(TAG, "long press touch", t);
                 held = false;
             }
-            if (held) return true;
+            if (held) {
+                SoftCommit.qwertyKey(null, false);
+                return true;
+            }
             boolean mine;
             try {
                 mine = onTouch(ev);
@@ -156,6 +277,7 @@ final class Glide {
                 state = IDLE;
                 mine = false;
             }
+            if (mine) SoftCommit.qwertyKey(null, false);
             return mine || super.dispatchTouchEvent(ev);
         }
 
@@ -166,6 +288,14 @@ final class Glide {
 
     /** Called when the strip wraps Gboard's view. */
     static void attach(Frame f, View gboardView) {
+        if (frame != f || gboard != gboardView) {
+            if (frame != null) frame.erase.stop();
+            clearPrevious();
+            gesture = null;
+            main.removeCallbacks(TICK);
+            ++generation;
+            state = IDLE;
+        }
         frame = f;
         gboard = gboardView;
         EnterSwipe.attach(f, gboardView);
@@ -182,7 +312,7 @@ final class Glide {
 
     /** A long-press popup took this touch: a glide may not start from it. */
     static void dropTouch() {
-        if (state == TRACK) state = IDLE;
+        if (state == TRACK) { state = IDLE; gesture = null; }
     }
 
     /** Settings changed: the prompt shows or goes. */
@@ -254,6 +384,41 @@ final class Glide {
 
     // ------------------------------------------------------------------ touch
 
+    // Android may batch most of a quick curve into the first MOVE or final
+    // UP. Consume those samples once, in timestamp order, even while tracking.
+    private static void history(MotionEvent ev) {
+        for(int i=0;i<ev.getHistorySize();i++) {
+            float x=ev.getHistoricalX(i),y=ev.getHistoricalY(i);
+            long time=ev.getHistoricalEventTime(i);
+            if (time<tBase) continue;
+            if (state==TRACK) {
+                seg.add(new float[]{x,y,time-tBase});
+                if (Math.hypot(x-downX,y-downY)>=keyWidth()*.6f) startGlide(ev);
+            } else if (state==GLIDE) move(x,y,time);
+        }
+    }
+
+    // Called on DOWN once the native decoder is ready. This is also the
+    // boundary used by the host tests, which have no Android native decoder.
+    static void beginTrack(float x, float y, long t) {
+        // Docked only for now: floating keys can sit in a window of their own.
+        InputMethodService ime = SegmentStrip.service();
+        if (SegmentStrip.keyboardTop() < 0 || !EditorPolicy.interactive(ime)
+                || !glideEnabled(frame.getContext(), gboardPref(GBOARD_GLIDE))
+                || !japanese() || (!scannedKeys && !scanKeys()) || !romaji()) return;
+        char first = letterAt(x, y);
+        if (first == 0) return;
+        gesture = new TouchTarget(ime, ime.getCurrentInputEditorInfo(), first);
+        if (gesture.connection == null) { gesture = null; return; }
+        state = TRACK;
+        downX = x;
+        downY = y;
+        tBase = t;
+        seg.clear();
+        trail.clear();
+        seg.add(new float[] {x, y, 0});
+    }
+
     private static boolean onTouch(MotionEvent ev) {
         if (overlay == null) return false;
         int action = ev.getActionMasked();
@@ -262,22 +427,13 @@ final class Glide {
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 state = IDLE;
-                // Docked only for now: floating keys can sit in a window of their own.
-                if (handle == 0 || SegmentStrip.keyboardTop() < 0
-                    || !gboardPref(GBOARD_GLIDE)
-                    || !japanese() || !scanKeys() || !romaji()) return false;
-                if (letterAt(x, y) == 0) return false;
-                state = TRACK;
-                downX = x;
-                downY = y;
-                tBase = t;
-                seg.clear();
-                trail.clear();
-                seg.add(new float[] {x, y, 0});
+                gesture = null;
+                if (handle != 0) beginTrack(x, y, t);
                 return false;
             }
             case MotionEvent.ACTION_MOVE:
                 if (state == SWALLOW) return true;
+                if (state==TRACK || state==GLIDE) history(ev);
                 if (state == TRACK) {
                     seg.add(new float[] {x, y, t - tBase});
                     if (Math.hypot(x - downX, y - downY) < keyWidth() * 0.6f) return false;
@@ -285,15 +441,12 @@ final class Glide {
                     return true;
                 }
                 if (state == GLIDE) {
-                    for (int i = 0; i < ev.getHistorySize(); i++) {
-                        move(ev.getHistoricalX(i), ev.getHistoricalY(i), ev.getHistoricalEventTime(i));
-                    }
                     move(x, y, t);
                     return true;
                 }
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (state == TRACK) state = IDLE;
+                if (state == TRACK) { state = IDLE; gesture = null; }
                 if (state == GLIDE && t - tBase < SHORT_GLIDE_MS && bsCount == 0) {
                     // Typing with two fingers, not a glide: the first finger's key, then this one's.
                     int i = ev.getActionIndex();
@@ -305,23 +458,28 @@ final class Glide {
             case MotionEvent.ACTION_POINTER_UP:
                 return state == GLIDE || state == SWALLOW;
             case MotionEvent.ACTION_UP: {
+                if (state==TRACK || state==GLIDE) history(ev);
                 int s = state;
+                if (s==GLIDE && !inBs && !waitLetter && !seg.isEmpty()) {
+                    float[] end=seg.get(seg.size()-1);
+                    if (end[0]!=x || end[1]!=y) move(x,y,t);
+                }
                 state = IDLE;
-                if (s == GLIDE && t - tBase < SHORT_GLIDE_MS && bsCount == 0) {
-                    // Too short for a glide: a tap whose finger slid. The key it went down on.
-                    asTaps(new float[] {downX, downY}, null, "short");
-                    return true;
-                }
                 if (s == GLIDE) {
-                    finish(false);
+                    int mode=bsCount==0 && !cancelZone ?
+                            StrokeIntent.classify(seg,t-tBase,keyWidth(),keyHeight()) : StrokeIntent.SEND;
+                    if(mode==StrokeIntent.TAP)asTaps(new float[]{downX,downY},null,"tap drift");
+                    else finish(false,mode==StrokeIntent.OFFER);
                     return true;
                 }
+                if (s == TRACK) gesture = null;
                 return s == SWALLOW;
             }
             case MotionEvent.ACTION_CANCEL: {
                 int s = state;
                 state = IDLE;
-                if (s == GLIDE) finish(true);
+                gesture = null;
+                if (s == GLIDE) finish(true,false);
                 return s == GLIDE || s == SWALLOW;
             }
             default:
@@ -335,16 +493,27 @@ final class Glide {
      */
     private static void asTaps(float[] first, float[] second, String why) {
         main.removeCallbacks(TICK);
-        ++generation;
+        final int gen = ++generation;
+        final TouchTarget target = gesture;
         MozkeyBridge.trace("glide -> taps (" + why + ")");
         reset();
         List<RectF> taps = new ArrayList<>();
         taps.add(new RectF(first[0], first[1], first[0], first[1]));
         if (second != null) taps.add(new RectF(second[0], second[1], second[0], second[1]));
-        main.post(() -> tapAll(taps));
+        main.post(() -> {
+            if (target == null || gen != generation || target != gesture) return;
+            try {
+                if (!target.current() || !japanese() || !scanKeys() || !romaji()
+                        || !target.bounds.equals(keys.get(target.first))) return;
+                tapAll(taps, target);
+            } finally {
+                if (gesture == target) gesture = null;
+            }
+        });
     }
 
     private static void startGlide(MotionEvent ev) {
+        LiveTyping.leave();
         MotionEvent c = MotionEvent.obtain(ev);
         c.setAction(MotionEvent.ACTION_CANCEL);
         frame.toGboard(c);
@@ -456,7 +625,7 @@ final class Glide {
      * sentence's last character goes instead (a Backspace tap).
      */
     private static void checkBs(long t) {
-        if (!inBs || t < bsNextAt || bsBase == null) return;
+        if (!inBs || t < bsNextAt || bsBase == null || gesture == null || !gesture.current()) return;
         bsNextAt = t + BS_REPEAT_MS;
         if (bsBase.isEmpty()) {
             tapBackspace(1);
@@ -610,10 +779,12 @@ final class Glide {
     // ------------------------------------------------------------------ release
 
     /** Released: the reading goes into the sentence, once; off the keyboard, nothing does. */
-    private static void finish(boolean cancelled) {
+    private static void finish(boolean cancelled,boolean tentative) {
         main.removeCallbacks(TICK);
         final int gen = ++generation;
-        if (cancelled || cancelZone) {
+        final TouchTarget target = gesture;
+        if (cancelled || cancelZone || target == null || !target.current()) {
+            gesture = null;
             MozkeyBridge.trace("glide cancelled");
             reset();
             return;
@@ -621,20 +792,35 @@ final class Glide {
         final String before = committed;
         final float[] packed = !waitLetter && seg.size() >= 2 ? pack(seg) : null;
         inBs = false;
-        final boolean logging = GlideLog.on();
+        // The base decoder is an input method. Evaluation
+        // and rewriting a previous glide require a prediction-capable field.
+        final boolean predictions = QwertyInput.safe(target.field);
+        final boolean logging = predictions && GlideLog.on();
         final Context ctx = frame.getContext();
-        final boolean prompt = GlideLog.promptMode(ctx);
+        final boolean prompt = predictions && GlideLog.promptMode(ctx);
         final String label = prompt ? promptReading(ctx) : null;
         final boolean pairSecond = prompt && GlideLog.pairMode(ctx) && pairStep == 1;
         // The previous glide, when it is still the end of the sentence: this one may correct it.
-        final Last last = lastGlide;
+        Last previous=lastGlide;
+        final Last last=previous!=null && previous.field.get()==target.field ? previous : null;
         lastGlide = null;
         final boolean rerankOn = Settings.bool(ctx, Settings.GLIDE_RERANK, true);
+        final int strokeEpoch = SegmentStrip.glideEpoch();
+        final InputMethodService ime = SegmentStrip.service();
+        final QwertyCorrection predictor = prompt || !before.isEmpty() || bsCount != 0
+                ? null : QwertyInput.predictor(ime);
         // Two-part prompts measure the joint reading whatever the setting says.
-        final boolean jointOn = Settings.bool(ctx, Settings.GLIDE_JOINT, false) || pairSecond;
+        final boolean jointOn = predictions && (Settings.bool(ctx, Settings.GLIDE_JOINT, false) || pairSecond);
         final String context = prompt ? (pairSecond && last != null ? last.ctx + last.typed : "")
             : SegmentStrip.currentReading();
-        final boolean canJoin = jointOn && last != null && before.isEmpty() && packed != null
+        final boolean lite=Settings.bool(ctx,Settings.QWERTY_LITE,false);
+        final boolean full=!lite;
+        final boolean reviewOn=full && Settings.bool(ctx,Settings.QWERTY_GLIDE_REVIEW,true);
+        if(tentative && !prompt && (!reviewOn || predictor==null)) {
+            asTaps(new float[]{downX,downY},null,"short stroke review off");
+            return;
+        }
+        final boolean canJoin = (!tentative || prompt) && jointOn && last != null && before.isEmpty() && packed != null
             && context.equals(last.ctx + last.typed);
         final float[] coords = lastCoords.clone();
         final byte[] mask = lastMask.clone();
@@ -643,8 +829,38 @@ final class Glide {
             String[] rows = packed != null ? decode(packed, RERANK_TOP) : new String[0];
             final String pick = packed == null ? "" : rerankOn ? rerank(rows, context + before) : best(rows);
             final String[] joined = canJoin ? joint(last.ctx, last.rows, last.typed, rows, pick) : null;
+            GlideAlternatives review=reviewOn && predictor!=null && joined==null && !pick.isEmpty()
+                    ? new GlideAlternatives() : null;
+            final QwertyCorrection.Match proposal=joined==null
+                    ? JapaneseGlide.predict(predictor,pick,rows,packed,coords,full,review) : null;
+            final String suggestion=review!=null
+                    ? review.suggest(pick,packed,proposal) : null;
+            final BriefPaths.Plan brief=review!=null
+                    ? BriefPaths.plan(review.shortTrace,pick,packed,suggestion==null ? proposal
+                        : JapaneseGlide.append(pick,proposal,suggestion)) : null;
             main.post(() -> {
                 if (gen != generation) return;
+                if (gesture != target) {
+                    if (state == IDLE) reset();
+                    return;
+                }
+                // Both the touch owner and the live sentence must still
+                // match before a delayed joint decode can send backspaces.
+                boolean valid = target.current() && japanese() && romaji()
+                        && (prompt || currentDraft(strokeEpoch,context));
+                gesture = null;
+                if (!valid) {
+                    reset();
+                    return;
+                }
+                if(tentative && !prompt) {
+                    reset();
+                    QwertyCorrection.Match offered=suggestion==null ? proposal
+                            : JapaneseGlide.append(pick,proposal,suggestion);
+                    if(brief!=null)offered=brief.apply(pick,offered);
+                    offerQuick(strokeEpoch,context,predictor,pick,offered);
+                    return;
+                }
                 String prev = joined != null ? joined[0] : null;
                 String next = joined != null ? joined[1] : pick;
                 String reading = before + next;
@@ -656,8 +872,8 @@ final class Glide {
                         reading, parts);
                     if (joined != null) GlideLog.joint(last.id, id, last.ctx, last.typed, prev, pick, next);
                 }
-                String ctxAfter = (canJoin ? last.ctx + prev : context);
-                if (packed != null && before.isEmpty()) lastGlide = new Last(ctxAfter, next, rows, id);
+                String ctxAfter = (joined!=null ? last.ctx + prev : context);
+                if (predictions && packed != null && before.isEmpty() && (!next.isEmpty() || prompt)) lastGlide = new Last(ctxAfter, next, rows, id, target.field);
                 if (prompt) {
                     // Nothing goes into the editor: the result shows, then the next prompt.
                     reset();
@@ -700,10 +916,105 @@ final class Glide {
                     tapBackspace(last.typed.length());
                     type(prev + reading);
                 } else if (!reading.isEmpty()) {
-                    type(reading);
+                    if (predictor!=null && lite!=Settings.bool(ime,Settings.QWERTY_LITE,false)) {
+
+                        type(reading);
+                        return;
+                    }
+                    typePrediction(reading,context,predictor,proposal,suggestion,brief);
+                } else if (proposal!=null) {
+                    offerEmpty(strokeEpoch,context,predictor,proposal);
                 }
             });
         });
+    }
+
+    static void offerEmpty(int epoch, String context, QwertyCorrection predictor,
+                           QwertyCorrection.Match proposal) {
+        showManual(epoch,context,predictor,StrokeIntent.quickChoices(null,proposal),false);
+    }
+
+    private static boolean reviewing(InputMethodService ime) {
+        return ime!=null && Settings.bool(ime,Settings.QWERTY_GLIDE_REVIEW,true) &&
+                !Settings.bool(ime,Settings.QWERTY_LITE,false);
+    }
+
+    static void offerQuick(int epoch,String context,QwertyCorrection predictor,String raw,
+                           QwertyCorrection.Match match) {
+        InputMethodService ime=SegmentStrip.service();
+        if(!reviewing(ime))return;
+        String[] choices=StrokeIntent.quickChoices(raw,match);
+        showManual(epoch,context,predictor,choices,true);
+    }
+
+    private static void showManual(int epoch,String context,QwertyCorrection predictor,
+                            String[] proposal,boolean quick) {
+        InputMethodService ime=SegmentStrip.service();
+        if (proposal==null || predictor==null || QwertyInput.predictor(ime)!=predictor ||
+                !context.equals(SegmentStrip.currentReading())) return;
+        final EditorInfo source=ime.getCurrentInputEditorInfo();
+        final int gen=generation;
+        SegmentStrip.offerGlide(epoch,proposal,value -> {
+            if (frame==null || ime!=SegmentStrip.service() || gen!=generation || quick && !reviewing(ime) ||
+                    source!=ime.getCurrentInputEditorInfo() || QwertyInput.predictor(ime)!=predictor ||
+                    !context.equals(SegmentStrip.currentReading()) || !japanese() ||
+                    !glideEnabled(ime,gboardPref(GBOARD_GLIDE)) || !scanKeys() || !romaji()) return;
+            StringBuilder shown=new StringBuilder();
+            for (String[] part:SegmentStrip.shown()) shown.append(part[0]);
+            lastGlide=null;
+            SoftCommit.qwertyGlide(context+value,null,shown.toString());
+            type(value);
+        });
+    }
+
+    static boolean glideEnabled(Context ctx, boolean system) {
+        String mode = Settings.string(ctx, Settings.GLIDE_MODE, "follow");
+        return "on".equals(mode) || (!"off".equals(mode) && system);
+    }
+
+    /** Preserve Sumire and Mozc unless a clear shape was found in the opt-in auto mode. */
+    static void typePrediction(String reading, String context, QwertyCorrection predictor,
+                               QwertyCorrection.Match proposal) {
+        typePrediction(reading,context,predictor,proposal,null,null);
+    }
+
+    static void typePrediction(String reading,String context,QwertyCorrection predictor,
+                               QwertyCorrection.Match proposal,String suggestion,
+                               BriefPaths.Plan brief) {
+        InputMethodService ime = SegmentStrip.service();
+        if (predictor == null || QwertyInput.predictor(ime) != predictor) {
+            type(reading);
+            return;
+        }
+        // A delayed decode may arrive after a tap, a selection or a new
+        // conversion. Never splice an old suggestion into a different prefix.
+        if (!context.equals(SegmentStrip.currentReading())) return;
+        StringBuilder shown=new StringBuilder();
+        for (String[] part:SegmentStrip.shown()) shown.append(part[0]);
+        String prefix=shown.toString();
+        if (suggestion!=null && (proposal==null || !proposal.confident) &&
+                Settings.bool(ime,Settings.QWERTY_GLIDE_REVIEW,true) &&
+                !Settings.bool(ime,Settings.QWERTY_LITE,false)) {
+            proposal=JapaneseGlide.append(reading,proposal,suggestion);
+        }
+        if (brief!=null &&
+                Settings.bool(ime,Settings.QWERTY_GLIDE_REVIEW,true) &&
+                !Settings.bool(ime,Settings.QWERTY_LITE,false)) {
+            proposal=brief.apply(reading,proposal);
+        }
+        boolean automatic=proposal!=null && proposal.confident && QwertyCorrection.AUTO.equals(
+                Settings.string(ime, Settings.QWERTY_JA, QwertyCorrection.OFF));
+        String chosen=automatic ? proposal.value : reading;
+        if (automatic) lastGlide=null;
+        // Send only the last reading through live conversion. Keep an exact
+        // displayed prefix for a one-tap undo and any manual alternative.
+        QwertyCorrection.Match offer=proposal==null ? null : new QwertyCorrection.Match(
+                prefix+(automatic ? reading : proposal.value),
+                proposal.alternative==null ? null : prefix+proposal.alternative,
+                proposal.reserve==null ? null : prefix+proposal.reserve,
+                proposal.extra==null ? null : prefix+proposal.extra,false);
+        SoftCommit.qwertyGlide(context+chosen,offer,prefix);
+        type(chosen);
     }
 
     // ------------------------------------------------------------------ the glide before
@@ -714,7 +1025,9 @@ final class Glide {
         final String[] rows;
         final int id;
 
-        Last(String ctx, String typed, String[] rows, int id) {
+        final java.lang.ref.WeakReference<EditorInfo> field;
+        Last(String ctx,String typed,String[] rows,int id,EditorInfo source) {
+            field=new java.lang.ref.WeakReference<>(source);
             this.ctx = ctx;
             this.typed = typed;
             this.rows = rows;
@@ -722,7 +1035,11 @@ final class Glide {
         }
     }
 
-    private static Last lastGlide;
+    private static volatile Last lastGlide;
+    static void clearPrevious() { lastGlide=null; }
+    static boolean currentDraft(int epoch,String context) {
+        return epoch==SegmentStrip.glideEpoch() && context.equals(SegmentStrip.currentReading());
+    }
     private static int pairStep;  // prompt mode, two-part prompts: 0 the first part, 1 the second
 
     static final int JOINT_PREV = 3;
@@ -883,17 +1200,30 @@ final class Glide {
     }
 
     private static void tapAll(List<RectF> taps) {
-        if (frame == null || taps.isEmpty()) return;
+        tapAll(taps, null);
+    }
+
+    private static void tapAll(List<RectF> taps, TouchTarget replay) {
+        final Frame destination = frame;
+        if (destination == null || taps.isEmpty()) return;
         injecting = true;
         try {
             for (RectF k : taps) {
+                if (frame != destination || (replay != null && !replay.current())) return;
+                if (replay != null) {
+                    // Recovered taps still need the actual key and edge evidence.
+                    if (QwertyInput.available(replay.ime)) classifyScannedKey(k.centerX(), k.centerY());
+                    else SoftCommit.qwertyKey(null, false);
+                }
                 long down = SystemClock.uptimeMillis();
                 MotionEvent d = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, k.centerX(), k.centerY(), 0);
-                frame.dispatchTouchEvent(d);
-                d.recycle();
-                MotionEvent u = MotionEvent.obtain(down, down + 8, MotionEvent.ACTION_UP, k.centerX(), k.centerY(), 0);
-                frame.dispatchTouchEvent(u);
-                u.recycle();
+                try { destination.dispatchTouchEvent(d); } finally { d.recycle(); }
+                boolean valid = frame == destination && (replay == null || replay.current());
+                if (!valid) SoftCommit.qwertyKey(null, false);
+                MotionEvent u = MotionEvent.obtain(down, down + 8, valid ? MotionEvent.ACTION_UP :
+                        MotionEvent.ACTION_CANCEL, k.centerX(), k.centerY(), 0);
+                try { destination.dispatchTouchEvent(u); } finally { u.recycle(); }
+                if (!valid) return;
             }
         } finally {
             injecting = false;
@@ -983,6 +1313,7 @@ final class Glide {
 
     /** The page's key that goes to the other letters, by its name: 'a' to English, 'k' to kana, or 0. */
     private static char pageKey;
+    private static RectF alphabetKey;
     private static String lastRomaji = "";
 
     /**
@@ -1049,8 +1380,144 @@ final class Glide {
         return n >= 10;
     }
 
+    private static boolean scannedKeys;
+    private static final List<RectF> separators = new ArrayList<>();
+    private static final List<RectF> numberRow = new ArrayList<>();
+    private static final Map<Character,RectF> numberKeys=new HashMap<>();
+
+    private static char edgeNeighbor(char source,float x,float y) {
+        RectF r=KeyErrors.digit(source) ? numberKeys.get(source) : keys.get(source);
+        if (r==null || r.width()<1 || r.height()<1) return 0;
+        float best=Float.POSITIVE_INFINITY;
+        char winner=0;
+        for(char c='a';c<='z';c++) {
+            if (c==source || KeyErrors.digit(source) && KeyErrors.verticalCost(source,c)>10) continue;
+            RectF other=keys.get(c);
+            if (other==null) continue;
+            float w=(r.width()+other.width())*.5f, h=(r.height()+other.height())*.5f;
+            float d=TouchEvidence.proximity((x-r.centerX())/w,(y-r.centerY())/h,
+                    (other.centerX()-r.centerX())/w,(other.centerY()-r.centerY())/h);
+            if (d<best) { winner=c; best=d; }
+        }
+        return winner;
+    }
+
+    // Only a narrow band at a shared horizontal boundary is strong evidence.
+    // The number row can have a different height; use its own bottom quarter.
+    private static char rimNeighbor(char source,float x,float y,char edge) {
+        boolean number=KeyErrors.digit(source);
+        RectF r=number ? numberKeys.get(source) : keys.get(source);
+        if (r==null || !r.contains(x,y) || r.width()<1 || r.height()<1) return 0;
+        if (number) {
+            if (y<r.bottom-r.height()*.25f) return 0;
+            char below=KeyErrors.TOP.charAt(KeyErrors.NUMBERS.indexOf(source));
+            RectF other=keys.get(below);
+            return other!=null && x>=other.left && x<other.right &&
+                    Math.abs(other.top-r.bottom)<=r.height()*.18f ? below : 0;
+        }
+        if (edge==0 || Math.min(x-r.left,r.right-x)>r.width()*.08f) return 0;
+        RectF other=keys.get(edge);
+        if (other==null || Math.abs(r.centerY()-other.centerY())>r.height()*.2f) return 0;
+        float gap=x<r.centerX()?r.left-other.right:other.left-r.right;
+        return Math.abs(gap)<=r.width()*.16f ? edge : 0;
+    }
+
+    private static boolean onNumberRow(float x, float y) {
+        RectF q=keys.get('q');
+        if (q==null || y>=q.top || x<letters.left || x>=letters.right) return false;
+        for (RectF r:numberRow) if (r.contains(x,y)) return true;
+        return false;
+    }
+
+    private static void classifyKey(float x, float y) {
+        InputMethodService service=SegmentStrip.service();
+        // Find the layout once. Neither glide nor timing depends on the
+        // correction model being ready or either delete switch being on.
+        if (!EditorPolicy.interactive(service) || !scanKeys(x,y)) {
+            LiveTyping.leave();
+            SoftCommit.qwertyKey(null, false);
+            return;
+        }
+        scannedKeys = true;
+        if (!QwertyInput.available(service)) {
+            // Keep the pause before live conversion without forwarding a
+            // letter, position or calibration hint to the correction path.
+            SoftCommit.qwertyKey(null, false);
+            if (qwertyOrder() && letterAt(x,y)!=0 && japanese() && romaji()) LiveTyping.tap(service);
+            else LiveTyping.leave();
+            return;
+        }
+        classifyScannedKey(x,y);
+    }
+
+    private static boolean qwertyOrder() {
+        RectF previous=null;
+        for(int i=0;i<KeyErrors.TOP.length();i++) {
+            RectF k=keys.get(KeyErrors.TOP.charAt(i));
+            if(k==null || previous!=null && k.centerX()<=previous.centerX())return false;
+            previous=k;
+        }
+        return true;
+    }
+
+    private static void classifyScannedKey(float x,float y) {
+        // Reject QWERTZ, AZERTY and other layouts with 26 letters.
+        if(!qwertyOrder()){SoftCommit.qwertyKey(null,false);return;}
+        if(alphabetKey!=null && alphabetKey.contains(x,y)){
+            SoftCommit.qwertyAlphabetPage();
+            return;
+        }
+        for (RectF r : separators) {
+            if (r.contains(x, y)) { SoftCommit.qwertyKey(null, true); return; }
+        }
+        char primary=letterAt(x,y);
+        if (primary==0 && (!onNumberRow(x,y) ||
+                !Settings.bool(frame.getContext(),Settings.QWERTY_NUMBERS,true))) {
+            SoftCommit.qwertyKey(null,false);
+            return;
+        }
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+            frame.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        InputMethodSubtype st = imm == null ? null : imm.getCurrentInputMethodSubtype();
+        String tag = st == null ? "" : st.getLanguageTag();
+        if (st != null && (tag == null || tag.isEmpty())) tag = st.getLocale();
+        QwertyCorrection.Language lang=null;
+        if (tag != null && tag.startsWith("en")) lang=QwertyCorrection.Language.ENGLISH;
+        else if (tag == null || tag.isEmpty() || tag.startsWith("ja"))
+            lang=romaji() ? QwertyCorrection.Language.JAPANESE : QwertyCorrection.Language.ENGLISH;
+        if (primary==0) for (Map.Entry<Character,RectF> e:numberKeys.entrySet()) {
+            if(e.getValue().contains(x,y)) { primary=e.getKey(); break; }
+        }
+        char edge=edgeNeighbor(primary,x,y);
+        char rim=lang==QwertyCorrection.Language.JAPANESE ? rimNeighbor(primary,x,y,edge) : 0;
+        char fitted=0;
+        if(rim==0 && lang==QwertyCorrection.Language.JAPANESE){
+            InputMethodService ime=SegmentStrip.service();
+            TapCalibration.Profile profile=TapProfiles.active(ime);
+            if(profile!=null) {
+                RectF key=KeyErrors.digit(primary)?numberKeys.get(primary):keys.get(primary);
+                fitted=TapGeometry.neighbor(profile,keys,key,primary,x,y,
+                            frame.getResources().getDisplayMetrics().density);
+            }
+        }
+        SoftCommit.qwertyKey(lang,false,primary,edge,rim,fitted);
+    }
+
+    // Word-boundary classification only. EnterSwipe and SoftCommit own all Enter actions.
+    static boolean enterLabel(String name) {
+        switch(name) {
+            case "改行": case "確定": case "決定": case "エンター": case "送信": case "検索":
+            case "完了": case "次へ": case "実行": case "移動": case "enter": case "return":
+            case "send": case "search": case "done": case "next": case "go": case "↵":
+            case "⏎": return true;
+            default: return false;
+        }
+    }
+
     /** Finds the letter keys (and Backspace) in Gboard's view; false when this is no QWERTY. */
-    private static boolean scanKeys() {
+    private static boolean scanKeys() { return scanKeys(Float.NaN,Float.NaN); }
+
+    private static boolean scanKeys(float downX,float downY) {
         if (gboard == null || frame == null || !gboard.isAttachedToWindow()) return false;
         int[] f = new int[2], p = new int[2];
         frame.getLocationInWindow(f);
@@ -1077,12 +1544,25 @@ final class Glide {
         List<RectF> rects = new ArrayList<>();
         Map<RectF, String> names = new java.util.IdentityHashMap<>();
         pageKey = 0;
+        alphabetKey=null;
+        separators.clear();
+        numberRow.clear();
+        numberKeys.clear();
         StringBuilder trace = new StringBuilder("glide keys");
         for (View v : found) {
             v.getLocationInWindow(p);
             RectF r = new RectF(p[0] - f[0], p[1] - f[1], p[0] - f[0] + v.getWidth(), p[1] - f[1] + v.getHeight());
             String l = label(v).trim().toLowerCase(java.util.Locale.ROOT);
-            if (l.equals("アルファベット入力キーボード")) pageKey = 'a';
+            // Keep these out of the letter map. Sumire expects exactly 26 letters and '-'.
+            if (l.length()==1 && KeyErrors.digit(KeyErrors.narrow(l.charAt(0))) &&
+                    r.width()>=minW && r.width()<=maxW && r.height()>=dp(16) && r.height()<=maxH) {
+                numberRow.add(r);
+                numberKeys.put(KeyErrors.narrow(l.charAt(0)),r);
+                continue;
+            }
+            if (l.equals("空白") || l.startsWith("スペース") || enterLabel(l) || l.equals("space") || l.startsWith("space "))
+                separators.add(r);
+            if (l.equals("アルファベット入力キーボード")) {pageKey = 'a';alphabetKey=r;}
             else if (l.equals("かな入力キーボード") && pageKey == 0) pageKey = 'k';
             if (r.width() < minW || r.width() > maxW || r.height() < minH || r.height() > maxH) continue;
             rects.add(r);
@@ -1114,6 +1594,7 @@ final class Glide {
         keys.clear();
         keys.putAll(map);
         backspace = bs;
+        deleteKeyRecognized = bs != null && bs.contains(downX,downY) && deleteKey(map,bs,names);
         measureDrawnKey();
         letters.set(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
         for (Map.Entry<Character, RectF> e : keys.entrySet()) letters.union(e.getValue());
@@ -1191,6 +1672,40 @@ final class Glide {
             if (c >= 'a' && c <= 'z' && n != null && !n.isEmpty() && n.charAt(n.length() - 1) != c) others++;
         }
         return others < 10;
+    }
+
+    // Only claim a DOWN on a recognised QWERTY delete key. Glide's more
+    // permissive row-end fallback is not enough for a destructive gesture.
+    private static boolean deleteKey(Map<Character,RectF> layout,RectF bs,Map<RectF,String> names) {
+        RectF m=layout.get('m');
+        if(bs==null || m==null || bs.left<m.right-1 ||
+                Math.abs(bs.centerY()-m.centerY())>m.height()*.48f)return false;
+        int labels=0;
+        float prior=-1;
+        for(String row:new String[]{"qwertyuiop","asdfghjkl","zxcvbnm"}){
+            float x=-1,y=0;
+            for(int i=0;i<row.length();i++) {
+                char c=row.charAt(i);
+                RectF key=layout.get(c);
+                if(key==null || key.centerX()<=x)return false;
+                if(i==0)y=key.centerY();
+                if(Math.abs(key.centerY()-y)>key.height()*.48f)return false;
+                String label=names.get(key);
+                if(label!=null && label.length()==1 && label.charAt(0)>='a' && label.charAt(0)<='z') {
+                    if(label.charAt(0)!=c)return false;
+                    labels++;
+                }
+                x=key.centerX();
+            }
+            if(y<=prior)return false;
+            prior=y;
+        }
+        String name=names.get(bs);
+        return name!=null && (name.startsWith("削除") || name.startsWith("後退") ||
+                name.startsWith("バックスペース") || name.startsWith("delete") ||
+                name.startsWith("backspace") || name.equals("⌫") ||
+                name.isEmpty() && labels==26 && bs.width()>=m.width()*1.25f &&
+                bs.contains(layout.get('p').centerX(),bs.centerY()));
     }
 
     private static RectF rowEnd(List<RectF> rects, RectF m) {

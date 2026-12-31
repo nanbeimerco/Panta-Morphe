@@ -91,7 +91,7 @@ public final class SegmentStrip {
     /** Settings.STRIP_COMPLETION: the rest of a word shown at the strip's end. */
     private static boolean completionOn = true;
     private static String typoChecked;  // the reading the last typo check was for
-    private static String typoAsked;  // the reading a check is running for
+    private static LiveTyping.Ticket typoAsked; // editor + edit, never just the spelling
     /**
      * A correction not sure enough to be made, shown after the sentence in the completion's place:
      * {letters typed, corrected reading, its changed words, "O" for a part a mark ended, the
@@ -217,6 +217,7 @@ public final class SegmentStrip {
         try {
             if (gboardView == null) return null;
             service = ims;
+            QwertyInput.load(gboardView.getContext());
             SegmentStrip.gboardView = gboardView;
             ViewParent parent = gboardView.getParent();
             if (wrapper != null && parent == wrapper) return wrapper;
@@ -809,7 +810,8 @@ public final class SegmentStrip {
         if (GlassLayer.active() && stripTop != strip.getTranslationY()) reglass();
         strip.setTranslationY(stripTop);
         // Show the strip only while there is active content (no blank idle band).
-        boolean hasContent = tempAscii || !segments.isEmpty() || glidePreview != null || offering() || noticing();
+        boolean hasContent = tempAscii || !segments.isEmpty() || glidePreview != null || offering() || noticing()
+            || (correctionRow != null && correctionRow.getVisibility() == View.VISIBLE);
         boolean show = !inlineEditorActive && hasContent;
         int vis = show ? View.VISIBLE : View.INVISIBLE;
         if (strip.getVisibility() != vis) {
@@ -913,15 +915,37 @@ public final class SegmentStrip {
     /** Gboard changed the sentence (any thread). */
     static void onSentenceChanged() {
         if (isInlineEditorActive()) return;
-        main.post(SegmentStrip::refresh);
+        glideEpoch.incrementAndGet();
+        main.post(() -> { clearExpiredGlide(); refresh(); });
+    }
+
+    // A focus reply can change the candidates without changing the preedit.
+    static void conversionChanged(LiveTyping.Ticket ticket) {
+        Runnable update=()->{ if (ticket.current(service)) refresh(); };
+        main.post(update);
+        main.postDelayed(update,60);
+        main.postDelayed(update,250);
+    }
+
+    static void qwertyChanged() {
+        main.post(SegmentStrip::render);
     }
 
     /** The sentence was committed or abandoned (any thread). */
-    static void onSentenceClosed() {
+    static void onSentenceClosed() { closeSentence(false); }
+
+    /** Erasing the conversion is not a successful entry, even in glide evaluation. */
+    static void onSentenceErased() { closeSentence(true); }
+
+    private static void closeSentence(boolean erased) {
+        LiveTyping.end();
+        glideEpoch.incrementAndGet();
+        Glide.clearPrevious();
         scheduleSample(400);  // between sentences: catches a theme change for the next one
         main.post(() -> {
+            clearExpiredGlide();
             main.removeCallbacksAndMessages(THREE_ZENZ_TOKEN);
-            if (!segments.isEmpty()) {
+            if (!erased && !segments.isEmpty()) {
                 StringBuilder r = new StringBuilder(), v = new StringBuilder();
                 for (String[] s : segments) {
                     v.append(s[0]);
@@ -935,6 +959,11 @@ public final class SegmentStrip {
             completion = null;
             main.removeCallbacksAndMessages(COMPLETE_TOKEN);
             main.removeCallbacksAndMessages(TYPO_TOKEN);
+            main.removeCallbacksAndMessages(CALLBACK_TOKEN);
+            main.removeCallbacksAndMessages(ANALYZE_TOKEN);
+            callbackDue = 0;
+            callbackTicket = null;
+            typoAsked = null;
             typoChecked = null;
             typoOffer = null;
             typoMark = null;
@@ -981,6 +1010,7 @@ public final class SegmentStrip {
 
     /** The open sentence is put aside while a word is registered from it: not in the strip. */
     static void putAside() {
+        LiveTyping.end();
         generation++;
         segments.clear();
         completion = null;
@@ -990,6 +1020,9 @@ public final class SegmentStrip {
             main.removeCallbacksAndMessages(t);
         }
         callbackDue = 0;
+        callbackTicket=null;
+        typoAsked=null;
+        typoChecked=null;
         analyzedReadings = null;
         chosen.clear();
     }
@@ -1050,6 +1083,16 @@ public final class SegmentStrip {
         segments.clear();
         segments.addAll(now);
         takeMarks();
+        if (!now.isEmpty()) {
+            StringBuilder shown = new StringBuilder();
+            boolean picked = !chosen.isEmpty();
+            for (String[] segment : now) {
+                shown.append(segment[0]);
+                picked |= "1".equals(segment[2]);
+            }
+            if (MozkeyBridge.cursorInside()) SoftCommit.qwertyKey(null, false);
+            else SoftCommit.qwertySegments(shown.toString(),currentReading(),now,picked);
+        }
         if (currentReading().length() > longest.length()) longest = currentReading();
         if (completion != null && !completion[4].equals(currentReading())) completion = null;
         if (typoOffer != null && !typoOffer[4].equals(currentReading())) typoOffer = null;
@@ -1069,20 +1112,37 @@ public final class SegmentStrip {
      * After the delay, a cursor move is poked into Gboard; the bridge runs the command on it,
      * so Gboard shows the engine's answer.
      */
+    private static boolean mayApply(LiveTyping.Ticket ticket) {
+        return mayApply(ticket,false);
+    }
+
+    private static boolean mayApply(LiveTyping.Ticket ticket,boolean poll) {
+        if(!(poll?ticket.enginePoll(service):ticket.current(service)) || segments.isEmpty() || MozkeyBridge.cursorInside() ||
+           WordOffer.capturing() || isInlineEditorActive())return false;
+        for(String[] s:segments)if("1".equals(s[2]))return false;
+        if(ticket.guarded && (tempAscii || LiveTyping.unfinished(currentReading())))return false;
+        QwertyInput.Choice choice=SoftCommit.qwertyChoice();
+        return choice==null || !choice.explicit;
+    }
+
     private static void scheduleCallback() {
         int delay = MozkeyBridge.takeCallbackDelay();
         if (delay < 0) return;
         long now = SystemClock.uptimeMillis();
-        long due = now + Math.max(0, delay);
-        // Live conversion delay counts from the first key not converted yet, not from the last
-        // one: a key typed while a callback is waiting does not push it back. The bridge runs
-        // the engine's latest request, so what was typed since is converted too.
-        if (callbackDue > now && callbackDue <= due) return;
+        LiveTyping.Ticket ticket=new LiveTyping.Ticket(service);
+        long due = ticket.due(now,delay);
+        // Keep the first timer for repeated native polls, but a later romaji
+        // touch invalidates its ticket and starts a full quiet interval.
+        if (callbackDue > now && callbackDue <= due && callbackTicket!=null &&
+                callbackTicket.enginePoll(service)) return;
+        callbackTicket=ticket;
         callbackDue = due;
         main.removeCallbacksAndMessages(CALLBACK_TOKEN);
         main.postAtTime(() -> {
+            if(ticket!=callbackTicket)return;
             callbackDue = 0;
-            if (service == null) return;
+            callbackTicket=null;
+            if (!mayApply(ticket,true)) return;
             // Zenz corrects a sentence typed to its end: not while the cursor is inside it
             // (a poke there would also move the cursor the user just put there).
             boolean inside = MozkeyBridge.cursorInside();
@@ -1096,11 +1156,14 @@ public final class SegmentStrip {
                 return;
             }
             // The answer may change nothing on screen (no refresh): look for the next request.
-            main.postAtTime(SegmentStrip::scheduleCallback, CALLBACK_TOKEN, SystemClock.uptimeMillis() + 80);
+            main.postAtTime(()->{
+                if(ticket.enginePoll(service) && callbackTicket==null)scheduleCallback();
+            }, CALLBACK_TOKEN, SystemClock.uptimeMillis() + 80);
         }, CALLBACK_TOKEN, due);
     }
 
     private static long callbackDue;  // when the waiting engine callback runs (0: none)
+    private static LiveTyping.Ticket callbackTicket;
 
     /**
      * Three-layer Stage 2: after idle delay, runs Zenz on mutable Japanese suffix
@@ -1114,14 +1177,16 @@ public final class SegmentStrip {
             return;
         }
         if (delay < 0) return;
-        long due = SystemClock.uptimeMillis() + Math.max(0, delay);
+        LiveTyping.Ticket ticket=new LiveTyping.Ticket(service);
+        int gen=generation;
+        long due=ticket.due(SystemClock.uptimeMillis(),delay);
         main.removeCallbacksAndMessages(THREE_ZENZ_TOKEN);
         main.postAtTime(() -> {
-            if (service == null) return;
+            if (gen!=generation || !mayApply(ticket)) return;
             worker.execute(() -> {
                 if (!MozkeyBridge.runThreeZenz()) return;
                 main.post(() -> {
-                    if (service == null) return;
+                    if(gen!=generation || !mayApply(ticket))return;
                     if (!MozkeyBridge.armThreeZenzCallback()) return;
                     if (!SoftCommit.pokeEnd(service)) {
                         MozkeyBridge.requestCallback(false);
@@ -1139,22 +1204,27 @@ public final class SegmentStrip {
      */
     private static void scheduleTypo() {
         main.removeCallbacksAndMessages(TYPO_TOKEN);
-        if (service == null || segments.isEmpty() || tempAscii || Tutorial.active() || !StockEngine.on(service)) return;
+        if (!LiveTyping.eligible(service) || segments.isEmpty() || tempAscii || !StockEngine.on(service)) return;
         for (String[] s : segments) if ("1".equals(s[2])) return;  // a segment is picked
         final String reading = currentReading();
-        if (reading.equals(typoChecked) || reading.equals(typoAsked)) return;
+        if (reading.equals(typoChecked) || typoAsked!=null && typoAsked.current(service)) return;
+        final LiveTyping.Ticket ticket=new LiveTyping.Ticket(service);
+        final int gen=generation;
         final boolean byBeats = StockEngine.beatsOn(service);
         // Corrected at once: then a pause is no reason to correct anything, only a mark is.
         final boolean pause = !byBeats || StockEngine.delayMs(service) > 0;
         main.postAtTime(() -> {
             Context ctx = service;
-            if (ctx == null) return;
-            typoAsked = reading;
+            if (gen!=generation || !mayApply(ticket) || !LiveTyping.eligible(service) ||
+                    !StockEngine.on(ctx)) return;
+            typoAsked = ticket;
             (byBeats ? beats : worker).execute(() -> {
                 String r = StockEngine.correct(ctx, pause);
                 main.post(() -> {
-                    if (reading.equals(typoAsked)) typoAsked = null;
-                    if (!reading.equals(currentReading())) return;
+                    if (ticket!=typoAsked) return;
+                    typoAsked = null;
+                    if (!mayApply(ticket) || !LiveTyping.eligible(service) || !StockEngine.on(service))return;
+                    if (gen!=generation || !reading.equals(currentReading())){scheduleTypo();return;}
                     if ("\u0018".equals(r)) {  // a key or a move came meanwhile
                         scheduleTypo();
                         return;
@@ -1169,6 +1239,10 @@ public final class SegmentStrip {
                         render();
                         return;
                     }
+                    if (LiveTyping.protects(service)) {
+                        SoftCommit.stockOption(reading, r);
+                        return;
+                    }
                     correctTypo(r);
                 });
             });
@@ -1178,7 +1252,7 @@ public final class SegmentStrip {
 
     /** After each key: the letters typed so far are judged again at each beat (Settings.TYPO_BEATS). */
     private static void scheduleBeats() {
-        if (service == null || segments.isEmpty() || tempAscii || Tutorial.active() || !StockEngine.beatsOn(service)) {
+        if (!LiveTyping.eligible(service) || segments.isEmpty() || tempAscii || !StockEngine.beatsOn(service)) {
             beatsFor = null;
             return;
         }
@@ -1192,6 +1266,7 @@ public final class SegmentStrip {
 
     private static void askBeats() {
         if (beatsQueued) return;  // it goes by the letters there are when it runs
+        LiveTyping.Ticket ticket = new LiveTyping.Ticket(service);
         beatsQueued = true;
         beats.execute(() -> {
             beatsQueued = false;
@@ -1199,11 +1274,16 @@ public final class SegmentStrip {
             int line = r.indexOf('\n');
             if (line <= 0) return;
             main.post(() -> {
-                if (service == null || segments.isEmpty()) return;
-                correctTypo(r.substring(0, line));
+                if (!mayApply(ticket) || !LiveTyping.eligible(service) || !StockEngine.beatsOn(service)) return;
+                String correction = r.substring(0, line);
+                if (LiveTyping.protects(service)) {
+                    SoftCommit.stockOption(currentReading(), correction);
+                    return;
+                }
+                correctTypo(correction);
                 // Not made (a key came first): the next key asks again; this looks once more itself.
                 main.postDelayed(() -> {
-                    if (service != null && currentReading().equals(beatsFor) && beatsAgain++ < 2) askBeats();
+                    if (ticket.current(service) && currentReading().equals(beatsFor) && beatsAgain++ < 2) askBeats();
                 }, 300);
             });
         });
@@ -1566,8 +1646,9 @@ public final class SegmentStrip {
     }
 
     /** "✓": fix the sentence as it is, without a new line. */
-    private static void onCommitTapped() {
+    static void onCommitTapped() {
         if (service == null) return;
+        SoftCommit.qwertyKey(null, true);
         MozkeyBridge.trace("strip tap commit");
         MozkeyBridge.requestSubmit(true);
         if (!SoftCommit.pokeCursor(service, 0)) MozkeyBridge.requestSubmit(false);
@@ -2093,6 +2174,10 @@ public final class SegmentStrip {
         noticeView = new TutorialNotice(ctx);
         noticeView.setVisibility(View.GONE);
         strip.addView(noticeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        correctionRow = new LinearLayout(ctx);
+        correctionRow.setGravity(Gravity.CENTER_VERTICAL);
+        correctionRow.setVisibility(View.GONE);
+        strip.addView(correctionRow, 0, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
     }
 
     /** Reads the strip's settings (see {@link Settings}). */
@@ -2281,11 +2366,57 @@ public final class SegmentStrip {
         }
     }
 
+    private static LinearLayout correctionRow;
+
+    // A choice is pending until the same word is committed. Keep both forms available
+    // so that even automatic correction can be cancelled with one tap.
+    private static void drawChoice(Context ctx, QwertyInput.Choice c, int[] pal) {
+        // A supplementary result can arrive between DOWN and UP. Keep the
+        // pressed chip in place and render the new layout after release.
+        for (int i=0;i<correctionRow.getChildCount();i++) {
+            View child=correctionRow.getChildAt(i);
+            if (child.isPressed() && c.includes(child.getTag())) return;
+        }
+        correctionRow.removeAllViews();
+        int accent = pal[5], onAccent = pal.length > 6 ? pal[6] : pal[0];
+        for (int i = 0; i < c.size(); i++) {
+            final int index = i;
+            boolean selected = index == c.index;
+            String value = c.at(index);
+            TextView option = chip(ctx, (selected ? "✓ " : "") + c.label(index),
+                selected ? accent : pal[1], selected ? onAccent : pal[2], 0);
+            if (c.size() > 2) {
+                option.setPadding(dp(ctx, 2), 0, dp(ctx, 2), 0);
+                option.setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, TypedValue.COMPLEX_UNIT_SP);
+            }
+            option.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            option.setContentDescription((index==0 ? "元の入力を選択 " :
+                    CorrectionReading.kana(value.substring(Math.min(c.prefixLength,value.length())))
+                            ? "この読みで変換 " : "補正候補を選択 ") + value);
+            option.setSelected(selected);
+            option.setTag(c);
+            option.setOnTouchListener((v,ev) -> {
+                int action=ev.getActionMasked();
+                if ((action==android.view.MotionEvent.ACTION_UP || action==android.view.MotionEvent.ACTION_CANCEL)
+                        && SoftCommit.qwertyChoice()!=c) v.postOnAnimation(SegmentStrip::render);
+                return false;
+            });
+            option.setOnClickListener(v -> {
+                if (SoftCommit.qwertySelect(c, index)) keyHaptic(v);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(ctx, 40), 1f);
+            lp.setMarginEnd(dp(ctx, 4));
+            correctionRow.addView(option, lp);
+        }
+    }
+
     private static void render() {
         if (strip == null) return;
         Context ctx = strip.getContext();
         boolean offer = offering();
-        boolean notice = noticing();
+        QwertyInput.Choice correction = offer || glidePreview != null || pageOpen || listRaised
+            ? null : SoftCommit.qwertyChoice();
+        boolean notice = correction == null && noticing();
         if (keyboardColors == null && (!segments.isEmpty() || offer || notice)) scheduleSample(0);
         int[] pal = palette(ctx);
         int bg = pal[0], chip = pal[1], text = pal[2], lowBg = pal[3], lowText = pal[4], accent = pal[5];
@@ -2294,7 +2425,11 @@ public final class SegmentStrip {
         for (int i = 0; i < segments.size(); i++) if ("1".equals(segments.get(i)[2])) focusedNow = i;
         boolean userDictHit = autoShowUserDict && UserDictTracker.matches(ctx, segments);
         if (gboardCandidates && !autoShowUserDict) UserDictTracker.sync(ctx);
-        setRaised(focusedNow >= 0 || userDictHit || listRaised || pageOpen || WordOffer.converting());
+        if (focusedNow >= 0 || userDictHit) {
+            SoftCommit.qwertyKey(null, false);
+            correction = null;
+        }
+        setRaised(correction != null || focusedNow >= 0 || userDictHit || listRaised || pageOpen || WordOffer.converting());
         boolean detached = isDetachedCard();
         // Fit chip height: 44dp inside detached Expressive card, header-matched when lowered in
         // Expressive mode, or classic v1.3.2 sizing (48dp / 1-line header fit) when flat.
@@ -2313,6 +2448,29 @@ public final class SegmentStrip {
         if (notice) noticeView.show(pal);
         else noticeView.show(TutorialNotice.NONE, pal);
         rightColumn.setVisibility(offer || notice ? View.GONE : View.VISIBLE);
+        correctionRow.setVisibility(correction != null ? View.VISIBLE : View.GONE);
+        if (correction != null) {
+            segScroll.setVisibility(View.GONE);
+            flowScroll.setVisibility(View.GONE);
+            boolean submit = !segments.isEmpty() && !tempAscii;
+            rightColumn.setVisibility(submit ? View.VISIBLE : View.GONE);
+            if (submit) {
+                kanaButton.setVisibility(View.VISIBLE);
+                kanaButton.setText("");
+                kanaButton.setContentDescription("選択した表記で確定");
+                kanaButton.icon(LucideIcon.CHECK, onAccent);
+                kanaButton.setBackground(chip(ctx, "", accent, onAccent, 0).getBackground());
+                plusView.setVisibility(View.GONE);
+            }
+            drawChoice(ctx, correction, pal);
+            fitLines(ctx, false, -1);
+            applyRaise();
+            return;
+        }
+        if (correctionRow.getChildCount() > 0) {
+            correctionRow.removeAllViews();
+            kanaButton.setContentDescription(null);
+        }
         if (notice) {
             segScroll.setVisibility(View.GONE);
             flowScroll.setVisibility(View.GONE);
@@ -2449,10 +2607,42 @@ public final class SegmentStrip {
     /** While a glide is drawn: the reading a release would type, faint, from the left edge. */
     private static String glidePreview;
 
+    // Only an explicit tap may type a result for a gesture with no native reading.
+    interface GlidePick { void choose(String value); }
+    private static final java.util.concurrent.atomic.AtomicInteger glideEpoch =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static int pickEpoch, pickId;
+    private static GlidePick pickGlide;
+    private static String[] manualGlide;
+
+    static int glideEpoch() { return glideEpoch.get(); }
+    static void invalidatePick() {
+        glideEpoch.incrementAndGet();
+        clearExpiredGlide();
+    }
+    private static void clearExpiredGlide() {
+        if (pickGlide!=null && pickEpoch!=glideEpoch.get()) glidePreview(null);
+    }
+
+    static void offerGlide(int epoch, String[] choices, GlidePick pick) {
+        if (epoch!=glideEpoch.get() || strip==null || pageOpen || listRaised ||
+                WordOffer.showing() || tempAscii || isInlineEditorActive()) return;
+        pickEpoch=epoch;
+        int ticket=++pickId;
+        pickGlide=pick;
+        glidePreview=choices[0];
+        manualGlide=choices;
+        render();
+        main.postDelayed(() -> {
+            if (pickGlide!=null && pickId==ticket) glidePreview(null);
+        },4000);
+    }
+
     static void glidePreview(String reading) {
-        String r = reading == null ? null : reading;
-        if (r != null && r.equals(glidePreview)) return;
-        glidePreview = r;
+        if (pickGlide==null && reading!=null && reading.equals(glidePreview)) return;
+        pickGlide=null;
+        manualGlide=null;
+        glidePreview=reading;
         render();
     }
 
@@ -2462,6 +2652,27 @@ public final class SegmentStrip {
         if (kanaButton != null) kanaButton.setVisibility(View.GONE);
         if (plusView != null) plusView.setVisibility(View.GONE);
         applyRaise();
+        if (pickGlide!=null) {
+            final int ticket=pickId;
+            int[] pal=palette(ctx);
+            for (String value:manualGlide) {
+                if (value==null || value.isEmpty()) continue;
+                TextView button=chip(ctx,value,pal[1],pal[2],pal[5]);
+                button.setContentDescription("グライド入力の候補を選択 " + value);
+                button.setOnClickListener(view -> {
+                    if (ticket!=pickId || pickGlide==null) return;
+                    GlidePick pick=pickGlide;
+                    int epoch=pickEpoch;
+                    glidePreview(null);
+                    if (epoch==glideEpoch.get()) pick.choose(value);
+                });
+                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();
+                lp.height=ViewGroup.LayoutParams.MATCH_PARENT;
+                segRow.addView(button,lp);
+            }
+            segScroll.scrollTo(0,0);
+            return;
+        }
         TextView t = new TextView(ctx);
         t.setText(glidePreview.isEmpty() ? "…" : glidePreview);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);

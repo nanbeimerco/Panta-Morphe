@@ -29,6 +29,7 @@ mozc.data
 patches/src/main/resources/panta/libs/
 patches/src/main/resources/panta/glide/
 release-assets/
+local-build/
 output/
 input/
 tmp/

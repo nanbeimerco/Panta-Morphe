@@ -1,0 +1,15 @@
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/BriefData.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/BriefRankWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/GlideRankWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/NumberRankWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/OmissionWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/PathData.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/ReadingData.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RivalRankWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanJointWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanLargeWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanLiteWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanRankWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanReserveWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanWeights.java linguist-generated=true
+extensions/panta-extension/src/main/java/dev/mozkey/bridge/RomanWideWeights.java linguist-generated=true

@@ -183,6 +183,82 @@ public final class RomajiDetector {
     private static final SpellingTrie SPELLINGS = buildTrie(false);
     private static final SpellingTrie COMPOSITION_SPELLINGS = buildTrie(true);
 
+    // Inverse of the existing IME table. Derive possible keys from the current reading,
+    // without keeping a second buffer of letters or looking at the editor's history.
+    private static final Map<String, String> LONG = new HashMap<>(), SHORT = new HashMap<>();
+    static {
+        for (String[][] table : new String[][][] {TABLE, COMPOSITION_TABLE}) {
+            for (String[] row : table) {
+                LONG.putIfAbsent(row[0], row[1]);
+                for (int i = 1; i < row.length; i++) {
+                    if (!SHORT.containsKey(row[0]) || row[i].length() < SHORT.get(row[0]).length()) {
+                        SHORT.put(row[0], row[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    private static final class AlternativeSpellings {
+        static final Map<String,List<String>> WORDS=new HashMap<>();
+        static {
+            for (String[][] table : new String[][][]{TABLE,COMPOSITION_TABLE}) {
+                for (String[] row:table) {
+                    List<String> keys=WORDS.computeIfAbsent(row[0],w->new ArrayList<>());
+                    for(int i=1;i<row.length;i++) if (!keys.contains(row[i])) keys.add(row[i]);
+                }
+            }
+            WORDS.replaceAll((k,v)->java.util.Collections.unmodifiableList(v));
+        }
+    }
+
+    /** Read-only aliases for one unit in the composition table. */
+    public static List<String> spellingsForUnit(String unit) {
+        return AlternativeSpellings.WORDS.get(unit);
+    }
+
+    public static String normalizedReading(String text) {
+        boolean kana = false;
+        StringBuilder b = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 'ａ' && c <= 'ｚ') c -= 0xfee0;
+            if (c >= 'ぁ' && c <= 'ゖ') kana = true;
+            else if (c < 'a' || c > 'z') return null;
+            b.append(c);
+        }
+        return kana ? b.toString() : null;
+    }
+
+    public static String lettersForReading(String text, boolean compact) {
+        Map<String, String> table = compact ? SHORT : LONG;
+        StringBuilder keys = new StringBuilder();
+        boolean doubleNext = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == 'っ') {
+                if (doubleNext) return null;
+                doubleNext = true;
+                continue;
+            }
+            String hit;
+            if (c == 'ん') {
+                char next = i + 1 < text.length() ? text.charAt(i + 1) : 0;
+                hit = next == 0 || "あいうえおやゆよん".indexOf(next) >= 0 ? "nn" : "n";
+            } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) hit = String.valueOf(c);
+            else {
+                hit = i + 1 < text.length() ? table.get(text.substring(i, i + 2)) : null;
+                if (hit != null) i++;
+                else hit = table.get(String.valueOf(c));
+                if (hit == null) return null;
+            }
+            if (doubleNext) keys.append(hit.charAt(0));
+            doubleNext = false;
+            keys.append(hit);
+        }
+        return doubleNext ? null : keys.toString();
+    }
+
     private static SpellingTrie buildTrie(boolean includeComposition) {
         SpellingTrie trie = new SpellingTrie();
         for (String[] row : TABLE) {
@@ -232,6 +308,62 @@ public final class RomajiDetector {
 
     public RomajiAnalysis analyzeFragment(String letters) {
         return analyzeInternal(letters, false, true);
+    }
+
+    /**
+     * Allocation-light version of analyzeWord + convertLenient for the
+     * dictionary's kana-only search. An unparsed latin character disqualifies
+     * an entire hit, so we can stop before tokenising the rest of the word.
+     * Does not change how the user's actual composition is tokenised.
+     */
+    public String candidateKana(String s) {
+        if (s==null || s.isEmpty()) return null;
+        StringBuilder out=new StringBuilder(s.length());
+        if (kanaOnly(s,false,out)) return out.toString();
+        out.setLength(0);
+        return kanaOnly(s,true,out) ? out.toString() : null;
+    }
+
+    private static boolean kanaOnly(String s,boolean composition,StringBuilder out) {
+        TrieNode root=(composition ? COMPOSITION_SPELLINGS : SPELLINGS).root;
+        for (int i=0,len=s.length();i<len;) {
+            char c=s.charAt(i);
+            if (c<'a' || c>'z') return false;
+            if (c=='n' && i+1==len) {
+                out.append('ん');
+                return true;
+            }
+            if (isSyllabicN(s,i)) {
+                if (!composition && i==0) return false;
+                out.append('ん');
+                i+=syllabicNLength(s,i,composition);
+                continue;
+            }
+            if (composition && c=='w' && s.startsWith("ww",i) &&
+                    (i+2==len || s.charAt(i+2)=='w')) return false;
+            if (isDoubledConsonant(s,i)) {
+                if (!composition && i==0) return false;
+                out.append('っ');
+                i++;
+                continue;
+            }
+            TrieNode node=root;
+            String best=null;
+            int next=i;
+            for(int j=i;j<len;j++) {
+                node=node.next.get(s.charAt(j));
+                if (node==null) break;
+                if (node.kana!=null) { best=node.kana; next=j+1; }
+            }
+            if (best==null) return false;
+            for(int j=0;j<best.length();j++) {
+                char k=best.charAt(j);
+                if (k<'ぁ' || k>'ゖ') return false;
+            }
+            out.append(best);
+            i=next;
+        }
+        return true;
     }
 
     public RomajiAnalysis analyzeWord(String word) {

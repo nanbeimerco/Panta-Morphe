@@ -112,6 +112,7 @@ final class Settings {
     static final class Section {
         final String title;
         final List<Item> items = new ArrayList<>();
+        boolean input;
         boolean debugOnly;  // shown in the test build only (debugBuild)
 
         Section(String title) {
@@ -124,6 +125,12 @@ final class Settings {
     private static Section section(String title) {
         Section s = new Section(title);
         SECTIONS.add(s);
+        return s;
+    }
+
+    private static Section inputSection(String title) {
+        Section s = section(title);
+        s.input = true;
         return s;
     }
 
@@ -164,7 +171,53 @@ final class Settings {
         "Gboardの候補にない語を、Mozkeyの変換辞書から足します。Gboardの候補どうしの順番は変わりません", Kind.BOOL, "true",
         null, null);
 
+    static final String QWERTY_JA = "strip.qwerty_ja";
+    static final String QWERTY_PAUSE = "strip.qwerty_pause";
+    static final String QWERTY_KEEP_READING = "strip.qwerty_keep_reading";
+    static final String QWERTY_EN = "strip.qwerty_en";
+    static final String QWERTY_STRONG = "strip.qwerty_strong";
+    static final String QWERTY_TOUCH = "strip.qwerty_touch";
+    static final String QWERTY_FIT = "strip.qwerty_fitted_taps";
+    static final String QWERTY_NUMBERS = "strip.qwerty_number_row";
+    static final String QWERTY_GLIDE_REVIEW = "strip.qwerty_glide_review";
+    static final String QWERTY_DEEP = "strip.qwerty_second_pass";
+    static final String QWERTY_LITE = "strip.qwerty_lite";
+    static final String QWERTY_NET = "strip.qwerty_neural";
+    static final String SWIPE_DELETE = "strip.qwerty_phrase_delete";
+    static final String SWIPE_STEP = "strip.qwerty_delete_step";
+    static final String GLIDE_MODE = "strip.glide_mode";
     static {
+        // Keep the stored types and defaults, including the individual values behind
+        // combined controls. InputOptions only translates them at the UI boundary.
+        Section correction = inputSection("QWERTY");
+        String[] modes = a(QwertyCorrection.OFF, QwertyCorrection.SUGGEST, QwertyCorrection.AUTO);
+        String[] labels = a("オフ", "候補だけ表示", "確定時に自動補正");
+        String modeNote = "候補を自分で選ぶか、確かなときだけ自動で直すかを選びます。"
+                + "数字を文字に直すには候補を選びます。本体の「打ち間違い（実験的）」は別の設定です。";
+        choice(correction, QWERTY_JA, "日本語（ローマ字）", modeNote, QwertyCorrection.OFF, modes, labels);
+        choice(correction, QWERTY_EN, "英語", modeNote, QwertyCorrection.OFF, modes, labels);
+        choice(correction, QWERTY_PAUSE, "ライブ変換までの待ち時間",
+                "最後にキーを押してから変換を待つ時間です。途中で表示が変わるときは長めにします。"
+                + "「追加の待ち時間なし」でも、本体の待ち時間は残ります。", "0",
+                a("auto", "250", "400", "650", "1000", "0"),
+                a("入力速度に合わせる（0.4〜0.65秒）", "0.25秒", "0.4秒", "0.65秒", "1秒", "追加の待ち時間なし"));
+        bool(correction, QWERTY_KEEP_READING, "入力途中の読みを保つ",
+                "変換を待つ間は、読みを変えずに補正案を候補に出します", true);
+        bool(correction, QWERTY_STRONG, "日本語の補正を強化",
+                "文字の抜けや余分な文字、複数の押し間違いも探します", true);
+        bool(correction, QWERTY_NET, "前後の文字からミスを推定",
+                "抜けた文字や押し間違いを端末内で推定します。推定だけで見つけた語は自動で確定しません", true);
+        bool(correction, QWERTY_LITE, "超軽量", null, false);
+        choice(correction, QWERTY_DEEP, "大型モデル", "auto",
+                a("auto", "on", "off"), a("自動", "オン", "オフ"));
+        bool(correction, QWERTY_TOUCH, "隣の文字も候補に出す",
+                "キーの端を押したときに使います。タップ位置は保存しません", true);
+        bool(correction, QWERTY_FIT, "指のずれの調整を使う",
+                "測定したずれを日本語の補正に反映します。未測定なら標準です", true);
+        bool(correction, QWERTY_NUMBERS, "数字の押し間違い",
+                "単語に混ざった数字を、候補を選んだときだけ近くの文字に直します", true);
+        bool(correction, QWERTY_GLIDE_REVIEW, "指の動きで候補を追加",
+                "指の曲がり方や速さから、別の読みを最大1つ提案します", true);
         Section strip = section("上段（文節の欄）");
         bool(strip, STRIP_HIDE_CANDIDATES, "文節を選ぶまで下の候補欄を隠す",
             "オフにすると、下の候補欄を常に表示します", true);
@@ -187,6 +240,16 @@ final class Settings {
         Section word = section("単語の登録");
         choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
             a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
+
+        Section gestures = inputSection("グライド入力と削除");
+        choice(gestures, GLIDE_MODE, "日本語のグライド入力",
+                "QWERTYでローマ字のキーをなぞって日本語を入力します。「Gboardの設定に従う」では、"
+                + "グライド入力のオン・オフに合わせます。", "follow",
+                a("follow", "on", "off"), a("Gboardの設定に従う", "オン", "オフ"));
+        String[] steps = a("short", "normal", "wide");
+        String[] stepLabels = a("短め", "標準", "長め");
+        bool(gestures, SWIPE_DELETE, "左スワイプで削除", null, false);
+        choice(gestures, SWIPE_STEP, "QWERTY", "normal", steps, stepLabels);
 
         Section glide = section("グライド入力");
         bool(glide, GLIDE_RERANK, "Mozc で候補を選び直す",
@@ -386,8 +449,17 @@ final class Settings {
 
     /** "field=value" lines for the engine: the settings the user changed, strip's own excluded. */
     static String engineText(Context ctx) {
+        return liveText(ctx,0,false);
+    }
+
+    // Apply only to the current QWERTY session. Never edit the user's preferences.
+    static String liveText(Context ctx,int pause,boolean keepReading) {
         StringBuilder b = new StringBuilder();
         Map<String, Object> all = new java.util.HashMap<>(prefs(ctx).getAll());
+        if(pause>0){
+            all.put("live_conversion_delay_msec",String.valueOf(pause));
+            if(keepReading)all.put("use_zenz_strict_reading_preservation",true);
+        }
         Tutorial.override(all);
         for (Map.Entry<String, Object> e : all.entrySet()) {
             if (e.getKey().startsWith("strip.") || e.getValue() == null) continue;
@@ -401,11 +473,21 @@ final class Settings {
     /** Sends the settings to the engine now and whenever they change (in this process). */
     static void attach(Context ctx) {
         Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
-        MozkeyBridge.setSettings(engineText(app));
+        TapProfiles.warm(app);
+        LiveTyping.resetSettings(app);
         if (listener != null) return;
         listener = (p, key) -> {
-            if (key == null || !key.startsWith("strip.")) MozkeyBridge.setSettings(engineText(app));
+            if (key == null || !key.startsWith("strip.") || QWERTY_PAUSE.equals(key) ||
+                    QWERTY_KEEP_READING.equals(key)) LiveTyping.resetSettings(app);
             MeltypeBridge.refreshSettings(app);
+            if (key == null || "history_learning_level".equals(key) || "use_history_suggest".equals(key)) {
+                TapProfiles.invalidate();
+                TapProfiles.warm(app);
+            }
+            if (key == null || key.startsWith("strip.qwerty_") || GLIDE_MODE.equals(key)) {
+                QwertyInput.load(app);
+                SoftCommit.qwertyKey(null, false);
+            }
             if (FitLayouts.DATA.equals(key)) {
                 FitKeyboard.onSettingsChanged();
                 return;

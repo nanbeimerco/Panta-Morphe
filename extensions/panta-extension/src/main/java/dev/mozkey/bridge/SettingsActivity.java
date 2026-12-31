@@ -33,6 +33,7 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import dev.mozkey.bridge.InputOptions.Page;
 import dev.mozkey.bridge.meltype.LanguageMemory;
 import java.io.File;
 import java.util.ArrayList;
@@ -52,6 +53,8 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         + "（直近およそ5,000打）。打った言葉、順番、時刻、指の位置は残しません。パスワード欄とシークレットモードでは数えません。"
         + "このスマホの中だけに置き、外へ送ることも、バックアップに入れることもありません";
 
+    private static final String INPUT_PAGE = "dev.mozkey.bridge.inputPage";
+    private Page page;
     private Palette c;
     private LinearLayout list;
     private SharedPreferences prefs;
@@ -71,13 +74,14 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         super.onCreate(state);
         c = new Palette(this);
         prefs = Settings.prefs(this);
+        page = Settings.simple(this) ? Page.MAIN : Page.from(getIntent().getStringExtra(INPUT_PAGE));
         Window w = getWindow();
         w.setBackgroundDrawable(new ColorDrawable(c.background));
         setContentView(build());
         Edge.toEdge(w, c.dark);
         prefs.registerOnSharedPreferenceChangeListener(onChange);
         DataJobs.watch(this);
-        if (state == null && !Settings.simple(this)) TutorialActivity.offer(this);
+        if (page == Page.MAIN && state == null && !Settings.simple(this)) TutorialActivity.offer(this);
     }
 
     private TextView howSummary;
@@ -85,6 +89,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
     @Override
     protected void onResume() {
         super.onResume();
+        if (page != Page.MAIN) for (Runnable refresh : refreshers) refresh.run();
         if (howSummary != null) howSummary.setText(TutorialActivity.summary(this));
     }
 
@@ -161,18 +166,20 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView small = new TextView(this);
-        small.setText("日本語入力");
+        small.setText(page.title);
         small.setTextColor(c.onSurface);
         small.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         small.setPadding(dp(12), 0, 0, 0);
         small.setAlpha(0f);
+        small.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bar.addView(small, new LinearLayout.LayoutParams(0, -2, 1f));
         root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         TextView large = new TextView(this);
-        large.setText("日本語入力");
+        large.setText(page.title);
+        if (android.os.Build.VERSION.SDK_INT >= 28) large.setAccessibilityHeading(true);
         large.setTextColor(c.onSurface);
-        large.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
+        large.setTextSize(TypedValue.COMPLEX_UNIT_SP, page == Page.MAIN ? 36 : 30);
         large.setPadding(dp(24), dp(28), dp(24), dp(20));
         list.addView(large);
 
@@ -189,6 +196,11 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             bar.setBackgroundColor(blend(c.background, c.surfaceHigh, Math.min(1f, y / (float) dp(56))));
         });
 
+        if (page != Page.MAIN) {
+            addInputPage();
+            return root;
+        }
+
         // What follows is made for the mode chosen; choosing the other ends this screen (setMode).
         boolean simple = Settings.simple(this);
         if (!simple) {
@@ -200,6 +212,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         }
 
         addModeSection();
+        if (!simple) addInputLinks();
         addDataSection(simple);
 
         addSectionHeader("キー");
@@ -218,6 +231,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
 
         if (simple) return root;  // all of them are for live conversion
         for (Settings.Section s : Settings.SECTIONS) {
+            if (s.input) continue;
             if (s.debugOnly && !Settings.debugBuild(this)) continue;
             addSectionHeader(s.title);
             // By its first setting, not its title (the title changes: "実験的").
@@ -341,6 +355,71 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         }
         d.button("閉じる", d::dismissAnimated);
         d.show();
+    }
+
+    // Keep the usual Android back stack and the parent's scroll position.
+    private void addInputLinks() {
+        addSectionHeader("入力と補正");
+        link(Page.CORRECTION, "QWERTYの日本語・英語とタップ位置の調整", true, false);
+        link(Page.GESTURES, "日本語のグライド入力と削除キーの操作", false, true);
+    }
+
+    private void addInputPage() {
+        switch (page) {
+            case CORRECTION:
+                addSectionHeader("QWERTY");
+                options(true, false, Settings.QWERTY_JA, Settings.QWERTY_EN);
+                link(Page.ROMAN, "待ち時間、指のずれ、補正の強さ", false, true);
+
+                break;
+            case ROMAN:
+                addSectionHeader("日本語のライブ変換");
+                options(true, true, Settings.QWERTY_PAUSE, Settings.QWERTY_KEEP_READING);
+                addSectionHeader("タップ");
+                options(true, false, Settings.QWERTY_NUMBERS, Settings.QWERTY_TOUCH, Settings.QWERTY_FIT);
+                addInputRow(navigation(TapCoach.TITLE, "10語を打って指のずれを測ります", false, true,
+                        v -> TutorialActivity.open(this, TutorialActivity.TAPS)), false);
+                addSectionHeader("日本語の補正");
+                options(true, true, Settings.QWERTY_STRONG, Settings.QWERTY_NET, Settings.QWERTY_DEEP);
+                break;
+            case GESTURES:
+                addSectionHeader("削除キーを左にスワイプして削除");
+                options(true, true, Settings.SWIPE_STEP);
+                addSectionHeader("QWERTY");
+                options(true, true, Settings.GLIDE_MODE, Settings.QWERTY_GLIDE_REVIEW);
+                break;
+            default:
+                throw new IllegalStateException(page.name());
+        }
+    }
+
+    private void addInputRow(View view, boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(dp(16), first ? 0 : dp(2), dp(16), 0);
+        list.addView(view, lp);
+    }
+
+    private void options(boolean first, boolean last, String... keys) {
+        for (int i = 0; i < keys.length; i++) {
+            boolean top = first && i == 0;
+            addInputRow(row(InputOptions.item(keys[i]), top, last && i == keys.length - 1), top);
+        }
+    }
+
+    private View navigation(String title, String summary, boolean first, boolean last, View.OnClickListener click) {
+        LinearLayout row = (LinearLayout) dataRow(title, first, last, click);
+        ((TextView) row.getTag()).setText(summary);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(new LucideIcon(LucideIcon.CHEVRON_RIGHT, c.onSurfaceVariant));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMarginStart(dp(12));
+        row.addView(arrow, lp);
+        return row;
+    }
+
+    private void link(Page target, String summary, boolean first, boolean last) {
+        addInputRow(navigation(target.title, summary, first, last, v -> startActivity(
+                new Intent(this, SettingsActivity.class).putExtra(INPUT_PAGE, target.name()))), first);
     }
 
     private void askDelete(String question, Runnable delete) {
@@ -585,6 +664,17 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 row.addView(sw, lp);
                 setText(summary, item.summary);
                 sw.set(Boolean.parseBoolean(Settings.get(prefs, item)), false);
+                if (page != Page.MAIN) {
+                    row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                        @Override public void onInitializeAccessibilityNodeInfo(View host,
+                                android.view.accessibility.AccessibilityNodeInfo info) {
+                            super.onInitializeAccessibilityNodeInfo(host, info);
+                            info.setClassName("android.widget.Switch");
+                            info.setCheckable(true);
+                            info.setChecked(Settings.on(prefs, item.key));
+                        }
+                    });
+                }
                 row.setOnClickListener(v -> {
                     boolean on = !Boolean.parseBoolean(Settings.get(prefs, item));
                     sw.set(on, true);
@@ -601,7 +691,11 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 break;
             }
             case CHOICE: {
-                refresh = () -> setText(summary, labelOf(item, Settings.get(prefs, item)));
+                refresh = () -> {
+                    String value = choiceValue(item);
+                    String label = labelOf(item, value);
+                    setText(summary, page == Page.MAIN ? label : InputOptions.describe(this, item, value, label));
+                };
                 row.setOnClickListener(v -> choiceDialog(item));
                 break;
             }
@@ -615,6 +709,17 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             }
         }
         Runnable enable = () -> {
+            if (page != Page.MAIN) {
+                boolean hide = InputOptions.hidden(this, item.key);
+                row.setVisibility(hide ? View.GONE : View.VISIBLE);
+                String reason = InputOptions.unavailable(this, item.key);
+                row.setEnabled(!hide && reason == null);
+                if (reason != null) setText(summary, reason);
+                else if (item.kind == Settings.Kind.BOOL) setText(summary, item.summary);
+                title.setTextColor(reason == null ? c.onSurface : c.onSurfaceVariant);
+                if (item.kind == Settings.Kind.BOOL) row.getChildAt(1).setAlpha(reason == null ? 1f : 0.4f);
+                return;
+            }
             boolean on = item.dependsOn == null || Settings.on(prefs, item.dependsOn);
             row.setEnabled(on);
             row.animate().alpha(on ? 1f : 0.38f).setDuration(200).start();
@@ -663,8 +768,12 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
 
     // ---- dialogs ----
 
+    private String choiceValue(Settings.Item item) {
+        return page == Page.MAIN ? Settings.get(prefs, item) : InputOptions.value(prefs, item);
+    }
+
     private void choiceDialog(Settings.Item item) {
-        int checked = indexOf(item.values, Settings.get(prefs, item));
+        int checked = indexOf(item.values, choiceValue(item));
         Sheet d = new Sheet(item.title);
         if (item.summary != null && !item.summary.isEmpty()) d.note(item.summary);
         List<M3Mark> marks = new ArrayList<>();
@@ -676,7 +785,10 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             d.option(item.labels[i], radio, () -> {
                 for (int j = 0; j < marks.size(); j++) marks.get(j).set(j == which, true);
                 if (item == Settings.MODE) setMode(item.values[which]);
-                else prefs.edit().putString(item.key, item.values[which]).apply();
+                else {
+                    if (page == Page.MAIN) prefs.edit().putString(item.key, item.values[which]).apply();
+                    else InputOptions.select(prefs, item, item.values[which]);
+                }
                 d.content.postDelayed(d::dismissAnimated, 220);
             });
         }

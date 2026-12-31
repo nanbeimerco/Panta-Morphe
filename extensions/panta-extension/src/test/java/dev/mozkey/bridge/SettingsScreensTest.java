@@ -130,6 +130,158 @@ public class SettingsScreensTest {
         return false;
     }
 
+    private static SettingsActivity home() {
+        return Robolectric.buildActivity(SettingsActivity.class).setup().get();
+    }
+
+    private static View button(View root, String label) {
+        View v = exactLabel(root, label);
+        assertNotNull("no " + label, v);
+        while (!v.hasOnClickListeners()) v = (View) v.getParent();
+        return v;
+    }
+
+    private static void pick(View root, String label) {
+        View v = button(root, label);
+        assertTrue(label, v.isEnabled() && v.getVisibility() == View.VISIBLE);
+        assertTrue(v.performClick());
+        ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static SettingsActivity open(SettingsActivity from, String label) {
+        pick(from.getWindow().getDecorView(), label);
+        Intent launch = org.robolectric.Shadows.shadowOf(from).getNextStartedActivity();
+        assertNotNull(launch);
+        assertEquals(SettingsActivity.class.getName(), launch.getComponent().getClassName());
+        return Robolectric.buildActivity(SettingsActivity.class, launch).setup().get();
+    }
+
+    private static SettingsActivity correction() {
+        return open(home(), "打ち間違い補正");
+    }
+
+    @Test public void simpleModeAndAnUnknownPageUseTheMainMenu() {
+        SettingsActivity a = home();
+        Intent request = new Intent(a, SettingsActivity.class)
+                .putExtra("dev.mozkey.bridge.inputPage", "other");
+        View root = Robolectric.buildActivity(SettingsActivity.class, request).setup().get().getWindow().getDecorView();
+        assertTrue(shows(root, "入力方式"));
+        Settings.prefs(a).edit().putString(Settings.INPUT_MODE, Settings.MODE_SIMPLE).apply();
+        request.putExtra("dev.mozkey.bridge.inputPage", "CORRECTION");
+        View simple = Robolectric.buildActivity(SettingsActivity.class, request).setup().get().getWindow().getDecorView();
+        assertTrue(shows(simple, "入力方式"));
+        assertFalse(shows(simple, "打ち間違い補正"));
+        assertFalse(shows(simple, "日本語（ローマ字）"));
+    }
+
+    @Test public void additionsAreOptInAndOpeningThePageWritesNothing() {
+        android.content.SharedPreferences prefs=Settings.prefs(RuntimeEnvironment.getApplication());
+        assertFalse(prefs.contains(Settings.ENTER));
+        SettingsActivity a=home();
+        assertFalse(prefs.contains(Settings.ENTER));
+        java.util.Map<String,?> before=new java.util.HashMap<>(prefs.getAll());
+        SettingsActivity c=open(a, "打ち間違い補正");
+        open(c, "QWERTYの詳細");
+        open(a, "グライド入力と削除");
+        assertEquals(before,prefs.getAll());
+        assertEquals("off",InputOptions.value(prefs,InputOptions.item(Settings.QWERTY_JA)));
+        assertEquals("off",InputOptions.value(prefs,InputOptions.item(Settings.QWERTY_EN)));
+        assertEquals("off",InputOptions.value(prefs,InputOptions.item(Settings.SWIPE_STEP)));
+        assertEquals(0,LiveTyping.millis(a));
+    }
+
+    @Test public void qwertyModeCanBeChangedIndependently() {
+        SettingsActivity a = correction();
+        View root = a.getWindow().getDecorView();
+        pick(root, "日本語（ローマ字）");
+        assertTrue(shows(dialog(), "数字を文字に直すには候補を選びます"));
+        pick(dialog(), "確定時に自動補正");
+        pick(root, "英語");
+        pick(dialog(), "オフ");
+        assertEquals("off", Settings.string(a, Settings.QWERTY_EN, "suggest"));
+        assertEquals("auto", Settings.string(a, Settings.QWERTY_JA, "suggest"));
+    }
+
+    @Test public void livePauseIsSeparateFromExistingSettings() {
+        SettingsActivity a = open(correction(), "QWERTYの詳細");
+        View root = a.getWindow().getDecorView();
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "0.65秒");
+        assertEquals(650, LiveTyping.millis(a));
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "追加の待ち時間なし");
+        assertEquals(0, LiveTyping.millis(a));
+        assertFalse(button(root, "入力途中の読みを保つ").isEnabled());
+        assertTrue(shows(root, "待ち時間を設定すると使えます"));
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "0.25秒");
+        assertTrue(button(root, "入力途中の読みを保つ").isEnabled());
+        assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_KEEP_READING));
+        assertFalse(Settings.prefs(a).contains("live_conversion_delay_msec"));
+    }
+
+    private static TextView exactLabel(View v,String value){
+        if(v instanceof TextView && value.contentEquals(((TextView)v).getText()))return (TextView)v;
+        if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){
+            TextView child=exactLabel(((ViewGroup)v).getChildAt(i),value);
+            if(child!=null)return child;
+        }
+        return null;
+    }
+
+    @Test public void changeJapaneseStrengthAndGlideFromSettings() {
+        SettingsActivity page = correction();
+        pick(page.getWindow().getDecorView(), "日本語（ローマ字）");
+        pick(dialog(), "候補だけ表示");
+        SettingsActivity a = open(page, "QWERTYの詳細");
+        View root = a.getWindow().getDecorView();
+        pick(root, "補正の処理量");
+        pick(dialog(), "フル");
+        assertTrue(QwertyInput.deepEnabled(a, false, false));
+        pick(root, "補正の処理量");
+        pick(dialog(), "超軽量");
+        assertEquals("on", Settings.string(a, Settings.QWERTY_DEEP, "auto"));
+        assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_LITE));
+        pick(root, "補正の処理量");
+        pick(dialog(), "標準");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.QWERTY_LITE));
+        assertFalse(QwertyInput.deepEnabled(a, false, true));
+        pick(root, "前後の文字からミスを推定");
+        assertFalse(Settings.bool(a, Settings.QWERTY_NET, true));
+        pick(root, "日本語の補正を強化");
+        assertFalse(Settings.bool(a, Settings.QWERTY_STRONG, true));
+        assertFalse(button(root, "前後の文字からミスを推定").isEnabled());
+        View gestures = open(home(), "グライド入力と削除").getWindow().getDecorView();
+        pick(gestures, "日本語のグライド入力");
+        pick(dialog(), "オフ");
+        assertEquals(View.GONE, button(gestures, "指の動きで候補を追加").getVisibility());
+        assertFalse(Glide.glideEnabled(a, true));
+        pick(gestures, "日本語のグライド入力");
+        pick(dialog(), "オン");
+        assertTrue(Glide.glideEnabled(a, false));
+        assertEquals(View.VISIBLE, button(gestures, "指の動きで候補を追加").getVisibility());
+    }
+
+    @Test public void phraseDeleteCanBeAdjustedFromTheLiveSettingsScreen() {
+        SettingsActivity a = open(home(), "グライド入力と削除");
+        View root = a.getWindow().getDecorView();
+        assertFalse(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        pick(root, "QWERTYのスワイプ距離");
+        assertTrue(shows(root, "削除キーを左にスワイプして削除"));
+        assertTrue(shows(dialog(), "すぐに消えます"));
+        assertTrue(shows(dialog(), "戻した分だけ復元します"));
+        pick(dialog(), "長め");
+        pick(root, "QWERTYのスワイプ距離");
+        pick(dialog(), "オフ");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        assertEquals("wide", Settings.string(a, Settings.SWIPE_STEP, "normal"));
+        pick(root, "QWERTYのスワイプ距離");
+        pick(dialog(), "短め");
+        assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        assertEquals("short", Settings.string(a, Settings.SWIPE_STEP, "normal"));
+        assertEquals("follow", Settings.string(a, Settings.GLIDE_MODE, "follow"));
+    }
+
     @Test public void thousandsOfLearnedWords() {
         for (int i = 0; i < 1500; i++) {
             memory.remember("w" + (char) ('a' + i / 676) + (char) ('a' + i / 26 % 26) + (char) ('a' + i % 26), true, true, null);

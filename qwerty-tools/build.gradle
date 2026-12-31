@@ -1,0 +1,65 @@
+plugins { id 'java' }
+repositories {
+    mavenCentral()
+    google()
+}
+
+def tools = file('../local-build')
+def bridge = file('../extensions/panta-extension/src')
+def android = files(new File(tools,'android.jar'))
+def prefs = files(new File(tools,'prefs.jar'))
+sourceSets {
+    main {
+        java.srcDirs = [new File(bridge, 'main/java'), new File(bridge, 'stubs/java/com')]
+    }
+    test {
+        java.srcDirs = [new File(bridge, 'test/java')]
+    }
+}
+dependencies {
+    compileOnly android
+    compileOnly prefs
+    testCompileOnly android
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testRuntimeOnly 'org.robolectric:android-all:14-robolectric-10818077'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 11
+}
+tasks.jar {
+    include 'dev/mozkey/**'
+    archiveFileName = 'panta-mozkey.jar'
+}
+tasks.test {
+    workingDir file('../extensions/panta-extension')
+    maxHeapSize = '1400m'
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    systemProperty 'robolectric.enabledSdks', '28,30,34'
+    systemProperty 'qwerty.dict', file('../patches/src/main/resources/panta/meltype/meltype_dict.zip').absolutePath
+    systemProperty 'file.encoding', 'UTF-8'
+    testLogging { events 'failed', 'passed', 'skipped'; exceptionFormat = 'full' }
+    doFirst {
+        def jars = []
+        configurations.testRuntimeClasspath.files.findAll { it.name.endsWith('.aar') }.each { aar ->
+            def dir = new File(temporaryDir, aar.name)
+            copy { from zipTree(aar); include 'classes.jar'; into dir }
+            jars.add(new File(dir, 'classes.jar'))
+        }
+        classpath += files(jars)
+    }
+}
+
+// A standalone JUnit classpath for running the same compiled tests on a POSIX filesystem.
+// Android replaces the target of a file rename. Windows File.renameTo does not.
+tasks.register('testBundle', Sync) {
+    dependsOn testClasses
+    into layout.buildDirectory.dir('test-runtime')
+    from(sourceSets.main.output) { into 'main' }
+    from(sourceSets.test.output) { into 'test' }
+    from(configurations.testRuntimeClasspath) { include '*.jar'; into 'lib' }
+    configurations.testRuntimeClasspath.files.findAll { it.name.endsWith('.aar') }.each { aar ->
+        from(zipTree(aar)) { include 'classes.jar'; rename { aar.name + '.jar' }; into 'lib' }
+    }
+}

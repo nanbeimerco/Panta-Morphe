@@ -29,6 +29,11 @@ internal fun mozkeyNativeLibsResourcePatch(
         copyBundledResourceToApk(RESOURCE_LIB_MOZKEY, "lib/arm64-v8a/libmozkey.so")
         copyBundledResourceToApk(RESOURCE_LIB_ZENZ, "lib/arm64-v8a/libzenz.so")
         copyBundledResourceToApk(RESOURCE_LIB_SUMIRE, "lib/arm64-v8a/libsumire.so")
+        // Java inference remains available for builds without the optional ARM64 kernel.
+        val roman = "panta/libs/arm64-v8a/libpanta_roman.so"
+        if (object {}.javaClass.classLoader.getResource(roman) != null) {
+            copyBundledResourceToApk(roman, "lib/arm64-v8a/libpanta_roman.so")
+        }
         for (model in GLIDE_MODELS) {
             copyBundledResourceToApk("panta/glide/$model", "assets/mozkey/glide/$model")
         }

@@ -72,7 +72,7 @@ final class Tutorial {
 
     /** Panta's own field, which is typed into like any other app's. Any thread. */
     static boolean isField(EditorInfo ei) {
-        return ei != null && FIELD.equals(ei.privateImeOptions);
+        return ei != null && (FIELD.equals(ei.privateImeOptions) || active && TapCoach.target(ei));
     }
 
     /** While practising: the engine's settings, over the user's. */
