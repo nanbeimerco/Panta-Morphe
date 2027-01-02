@@ -514,7 +514,8 @@ public final class SoftCommit extends InputConnectionWrapper {
                 if (beforeSentence != null) WordOffer.sentenceOpened(beforeSentence, afterSentence);
             }
             // Backspace in （|） with only the closing bracket open (the engine dropped it):
-            // the opening one before it goes too.
+            // the opening one before it goes too. Once the sentence is fixed it is ordinary text,
+            // and Backspace takes the opening one alone (the user's choice, 2027-01-02).
             boolean pairGone = false;
             if (t.isEmpty() && written.length() == 1 && start > 0 && selStart == start && selEnd == start) {
                 CharSequence before = super.getTextBeforeCursor(1, 0);
@@ -826,18 +827,6 @@ public final class SoftCommit extends InputConnectionWrapper {
         return it.next();
     }
 
-    /** The cursor sits in an empty bracket pair, outside any open sentence: （|）. */
-    private boolean inEmptyPair() {
-        if (native_ || start >= 0) return false;
-        CharSequence sel = super.getSelectedText(0);
-        if (sel != null && sel.length() > 0) return false;
-        CharSequence b = super.getTextBeforeCursor(1, 0);
-        CharSequence a = super.getTextAfterCursor(1, 0);
-        return b != null && a != null && b.length() == 1 && a.length() == 1
-            && isBracketPair("" + b.charAt(0) + a.charAt(0));
-    }
-
-    private boolean pairKeyDown;
     private static final int FAR = 1000;  // characters: over any field of WordOffer
 
     /** Set while an image, GIF or sticker goes to the editor (main thread). */
@@ -865,11 +854,6 @@ public final class SoftCommit extends InputConnectionWrapper {
                 WordOffer.captureDelete(before == 0 && after > 0);
                 return true;
             }
-            if (before == 1 && after == 0 && inEmptyPair()) {
-                d("empty bracket pair deleted");
-                edited(from(-1));
-                return super.deleteSurroundingText(1, 1);
-            }
             if (start < 0 && !native_) edited(from(-before));
             return super.deleteSurroundingText(before, after);
         }
@@ -890,20 +874,6 @@ public final class SoftCommit extends InputConnectionWrapper {
                     if (k == android.view.KeyEvent.KEYCODE_MOVE_END) WordOffer.captureMove(FAR);
                 }
                 return true;
-            }
-            if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_DEL && e.hasNoModifiers()) {
-                if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && inEmptyPair()) {
-                    d("empty bracket pair deleted");
-                    pairKeyDown = true;
-                    edited(from(-1));
-                    super.deleteSurroundingText(1, 1);
-                    refreshMeltypeContext();
-                    return true;
-                }
-                if (e.getAction() == android.view.KeyEvent.ACTION_UP && pairKeyDown) {
-                    pairKeyDown = false;
-                    return true;
-                }
             }
             if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_SPACE && e.hasNoModifiers()) {
                 String plain = plainSpace(" ");

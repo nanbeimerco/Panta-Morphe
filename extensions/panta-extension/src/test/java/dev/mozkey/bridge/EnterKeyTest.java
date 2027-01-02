@@ -44,7 +44,7 @@ public class EnterKeyTest {
         @Override public boolean commitText(CharSequence t, int c) {
             int a = cs >= 0 ? cs : s, b = cs >= 0 ? ce : e;
             text.replace(a, b, t.toString());
-            s = e = a + t.length();
+            s = e = c > 0 ? a + t.length() : a + c;
             cs = ce = -1;
             return true;
         }
@@ -56,6 +56,7 @@ public class EnterKeyTest {
         }
 
         @Override public boolean deleteSurroundingText(int before, int after) {
+            text.delete(e, Math.min(text.length(), e + after));
             text.delete(s - before, s);
             s = e = s - before;
             return true;
@@ -67,6 +68,10 @@ public class EnterKeyTest {
                 lastEnterCursor = s;
                 text.insert(s, "\n");
                 s = e = s + 1;
+            }
+            if (k.getAction() == KeyEvent.ACTION_DOWN && k.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+                text.delete(Math.max(0, s - 1), s);
+                s = e = Math.max(0, s - 1);
             }
             return true;
         }
@@ -427,5 +432,61 @@ public class EnterKeyTest {
         assertEquals("（）", app.text.toString());
         assertEquals(1, app.s);
         assertEquals(1, app.e);
+    }
+
+    // ---- Backspace in an empty bracket pair ----
+
+    private void fixedPair(String pair) {
+        sc.setComposingText(pair, 1);
+        report(2);
+        MozkeyBridge.testCommitCursor = 1;
+        sc.commitText(pair, 1);
+        MozkeyBridge.testCommitCursor = -1;
+        report(1);
+        assertEquals(1, app.s);
+    }
+
+    private void backspaceKey() {
+        assertTrue(sc.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)));
+        assertTrue(sc.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)));
+    }
+
+    @Test public void backspaceKeyInFixedPairTakesOnlyTheOpeningBracket() {
+        for (String pair : new String[] {"（）", "「」", "【】", "()"}) {
+            setUp();
+            fixedPair(pair);
+            backspaceKey();
+            assertEquals(pair.substring(1), app.text.toString());
+            assertEquals(0, app.s);
+        }
+    }
+
+    @Test public void deletionInFixedPairTakesOnlyTheOpeningBracket() {
+        fixedPair("（）");
+        sc.deleteSurroundingText(1, 0);
+        assertEquals("）", app.text.toString());
+        assertEquals(0, app.s);
+    }
+
+    @Test public void backspaceInFixedPairWithTextTakesOneCharacter() {
+        sc.commitText("（あ）", 1);
+        app.setSelection(2, 2);
+        report(2);
+        backspaceKey();
+        assertEquals("（）", app.text.toString());
+        backspaceKey();
+        assertEquals("）", app.text.toString());
+    }
+
+    /** Only the closing bracket is still the engine's: both go, as before. */
+    @Test public void backspaceInOpenPairTakesBoth() {
+        app.commitText("（", 1);
+        report(1);
+        sc.setComposingText("）", 0);
+        report(1);
+        assertEquals("（）", app.text.toString());
+        assertEquals(1, app.s);
+        sc.setComposingText("", 1);
+        assertEquals("", app.text.toString());
     }
 }

@@ -119,4 +119,37 @@ public final class GboardExpressiveLookSettingsTest {
         Assert.assertTrue(GboardExpressiveLookSettings.isKeyBounceEnabled(context));
         Assert.assertFalse(GboardExpressiveLookSettings.isEnabled(context));
     }
+
+    @Test
+    public void roundedTopOnlyLeavesKeysAndTheLookAlone() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences preferences = GboardExpressiveLookSettings.preferences(context);
+        preferences.edit().clear().commit();
+        GboardExpressiveLookSettings.invalidateCache();
+        Assert.assertFalse(GboardExpressiveLookSettings.isTopRounded(context));
+        Assert.assertEquals(Boolean.FALSE, GboardExpressiveLookSettings.computeOverrideValue(
+                context, "top_rounded_keyboard", Boolean.TRUE));
+
+        Assert.assertTrue(GboardExpressiveLookSettings.writeRoundedTopOnly(preferences, true));
+        Assert.assertTrue(GboardExpressiveLookSettings.isTopRounded(context));
+        Assert.assertFalse(GboardExpressiveLookSettings.isEnabled(context));
+        Assert.assertEquals(Boolean.TRUE, GboardExpressiveLookSettings.computeOverrideValue(
+                context, "top_rounded_keyboard", Boolean.FALSE));
+        Assert.assertEquals(Boolean.TRUE, GboardExpressiveLookSettings.computeOverrideValue(
+                context, "always_top_rounded_keyboard_for_debug", Boolean.FALSE));
+        Assert.assertEquals(Double.valueOf(GboardExpressiveLookSettings.TOP_CORNER_RADIUS_DP),
+                GboardExpressiveLookSettings.computeOverrideValue(
+                        context, "top_rounded_keyboard_radius", Double.valueOf(20)));
+        Assert.assertEquals(Boolean.FALSE, GboardExpressiveLookSettings.computeOverrideValue(
+                context, "belka_rounded_keyboard", Boolean.TRUE));
+        Assert.assertFalse(context.getSharedPreferences(context.getPackageName() + "_preferences",
+                Context.MODE_PRIVATE).getBoolean("enable_rounded_keys", false));
+
+        // The look has the rounded top with it, whatever is set for that alone.
+        Assert.assertTrue(GboardExpressiveLookSettings.writeRoundedTopOnly(preferences, false));
+        Assert.assertTrue(GboardExpressiveLookSettings.writeEnabled(preferences, true));
+        Assert.assertTrue(GboardExpressiveLookSettings.isTopRounded(context));
+        Assert.assertEquals(Boolean.TRUE, GboardExpressiveLookSettings.computeOverrideValue(
+                context, "belka_rounded_keyboard", Boolean.FALSE));
+    }
 }

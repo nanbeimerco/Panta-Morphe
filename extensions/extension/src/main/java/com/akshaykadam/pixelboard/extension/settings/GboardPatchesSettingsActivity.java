@@ -3239,6 +3239,18 @@ public final class GboardPatchesSettingsActivity extends Activity
                 }));
 
         uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                text(R.string.gboard_patches_rounded_top_only_title),
+                text(R.string.gboard_patches_rounded_top_only_summary),
+                !expressiveLookEnabled && patchesPrefs != null,
+                expressiveLookEnabled || GboardExpressiveLookSettings.readRoundedTopOnly(patchesPrefs),
+                value -> {
+                    if (GboardExpressiveLookSettings.writeRoundedTopOnly(patchesPrefs, value)) {
+                        renderCurrentScreenSafely();
+                        requestGboardRestart();
+                    }
+                }));
+
+        uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
                 GboardSettingsText.get(context, R.string.gboard_patches_key_bounce_title),
                 GboardSettingsText.get(context, R.string.gboard_patches_key_bounce_summary),
                 true,

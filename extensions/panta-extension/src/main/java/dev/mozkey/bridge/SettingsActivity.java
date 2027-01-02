@@ -47,6 +47,7 @@ import java.util.List;
 public final class SettingsActivity extends Activity implements DataJobs.Watcher {
     private static final int REQ_IMPORT_MOZC = 4101;
     private static final int REQ_IMPORT_ZENZ = 4102;
+    private static final int REQ_FONT = 4103;
     /** What typo_habit.txt has in it (typo_habit.h), and where nothing is counted. */
     static final String HABIT_NOTE = "「打っている途中でも自動で直す」がオンのとき、キーごとの打った回数と、隣のキーと打ち間違えた組ごとの回数だけを覚えます"
         + "（直近およそ5,000打）。打った言葉、順番、時刻、指の位置は残しません。パスワード欄とシークレットモードでは数えません。"
@@ -122,7 +123,9 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        if (requestCode == REQ_IMPORT_MOZC) {
+        if (requestCode == REQ_FONT) {
+            takeFont(uri);
+        } else if (requestCode == REQ_IMPORT_MOZC) {
             DataJobs.importFrom(this, false, uri);
         } else if (requestCode == REQ_IMPORT_ZENZ) {
             DataJobs.importFrom(this, true, uri);
@@ -203,7 +206,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         addDataSection(simple);
 
         addSectionHeader("キー");
-        View lpRow = dataRow("キーの長押し", true, true, v -> new LongPressSettings(this, c).show());
+        View lpRow = dataRow("キーの長押し", true, false, v -> new LongPressSettings(this, c).show());
         TextView lpSum = (TextView) lpRow.getTag();
         Runnable lpRefresh = () -> {
             int n = LongPress.load(this).size();
@@ -215,6 +218,18 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
         lpl.setMargins(dp(16), 0, dp(16), 0);
         list.addView(lpRow, lpl);
+        View fontRow = dataRow("文字のフォント", false, true, v -> showFontDialog());
+        TextView fontSum = (TextView) fontRow.getTag();
+        Runnable fontRefresh = () -> {
+            String name = KeyFont.name(this);
+            fontSum.setText(name == null ? "Gboardのフォント"
+                : KeyFont.broken(this) ? name + "\n読み込めなかったため、Gboardのフォントで表示しています" : name);
+        };
+        fontRefresh.run();
+        refreshers.add(fontRefresh);
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
+        fl.setMargins(dp(16), dp(2), dp(16), 0);
+        list.addView(fontRow, fl);
 
         if (simple) return root;  // all of them are for live conversion
         for (Settings.Section s : Settings.SECTIONS) {
@@ -293,6 +308,54 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             }
         }
         return root;
+    }
+
+    private void showFontDialog() {
+        String name = KeyFont.name(this);
+        Sheet d = new Sheet("文字のフォント");
+        d.note("キー、変換候補、上段の文字を、選んだフォントで表示します。フォントに無い文字（絵文字など）は、"
+            + "端末のフォントになります。");
+        Typeface font = name == null ? null : KeyFont.load(KeyFont.file(this));
+        if (font != null) {
+            TextView sample = new TextView(d.getContext());
+            sample.setTypeface(font);
+            sample.setText("あいう アイウ 漢字\nABC abc 123 （）「」");
+            sample.setTextColor(c.onSurface);
+            sample.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            sample.setPadding(dp(24), dp(4), dp(24), dp(4));
+            d.options.addView(sample);
+            d.note(name);
+        }
+        d.actionOption(name == null ? "フォントのファイルを選ぶ（.ttf、.otf、.ttc）" : "別のファイルを選ぶ（.ttf、.otf、.ttc）", () -> {
+            d.dismissAnimated();
+            try {
+                // Any type: few apps name a font's type alike.
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_FONT);
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(this, "ファイルを選ぶアプリが見つかりません", Toast.LENGTH_LONG).show();
+            }
+        });
+        if (name != null) {
+            d.actionOption("Gboardのフォントに戻す", () -> {
+                d.dismissAnimated();
+                KeyFont.drop(this);
+                DataJobs.restart(this, "フォントを元に戻しました。キーボードを再起動します...");
+            });
+        }
+        d.button("閉じる", d::dismissAnimated);
+        d.show();
+    }
+
+    private void takeFont(Uri uri) {
+        android.content.Context app = getApplicationContext();
+        SegmentStrip.runOffMain(() -> {
+            String why = KeyFont.take(app, uri);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (why != null) Toast.makeText(app, why, Toast.LENGTH_LONG).show();
+                else DataJobs.restart(app, "フォントを変えました。キーボードを再起動します...");
+            });
+        });
     }
 
     /** The words registered from the strip's button; a tap asks whether to delete one. */

@@ -27,6 +27,8 @@ public final class GboardExpressiveLookSettings {
     public static final String PREF_KEY_KEY_BOUNCE_ENABLED = "expressive_key_bounce_enabled";
     public static final boolean DEFAULT_KEY_BOUNCE_ENABLED = true;
     public static final String PREF_KEY_INVERT_TOP_CORNERS = "invert_top_corners";
+    /** The rounded top without the rest of the look, which has it anyway. */
+    public static final String PREF_KEY_ROUNDED_TOP_ONLY = "rounded_top_only";
 
     public static final String FLAG_TOP_ROUNDED_KEYBOARD = "top_rounded_keyboard";
     public static final String FLAG_ALWAYS_TOP_ROUNDED_KEYBOARD =
@@ -38,6 +40,7 @@ public final class GboardExpressiveLookSettings {
 
     private static volatile Boolean cachedEnabled;
     private static volatile Boolean cachedKeyBounceEnabled;
+    private static volatile Boolean cachedRoundedTopOnly;
 
     private GboardExpressiveLookSettings() {
     }
@@ -132,9 +135,47 @@ public final class GboardExpressiveLookSettings {
         }
     }
 
+    public static boolean readRoundedTopOnly(SharedPreferences preferences) {
+        return preferences != null && preferences.getBoolean(PREF_KEY_ROUNDED_TOP_ONLY, false);
+    }
+
+    /** Whether the keyboard's top is rounded, with the look or by itself. */
+    public static boolean isTopRounded(Context context) {
+        if (isEnabled(context)) {
+            return true;
+        }
+        Boolean cached = cachedRoundedTopOnly;
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        if (context == null) {
+            return false;
+        }
+        try {
+            SharedPreferences prefs = preferences(context);
+            boolean rounded = readRoundedTopOnly(prefs);
+            if (prefs != null) {
+                cachedRoundedTopOnly = Boolean.valueOf(rounded);
+            }
+            return rounded;
+        } catch (Throwable throwable) {
+            return false;
+        }
+    }
+
+    public static boolean writeRoundedTopOnly(SharedPreferences preferences, boolean rounded) {
+        if (preferences == null) {
+            return false;
+        }
+        boolean saved = preferences.edit().putBoolean(PREF_KEY_ROUNDED_TOP_ONLY, rounded).commit();
+        invalidateCache();
+        return saved;
+    }
+
     public static void invalidateCache() {
         cachedEnabled = null;
         cachedKeyBounceEnabled = null;
+        cachedRoundedTopOnly = null;
     }
 
     public static boolean writeEnabled(SharedPreferences preferences, boolean enabled) {
@@ -162,10 +203,19 @@ public final class GboardExpressiveLookSettings {
      * Returns {@code true} if the given flag name is a rounded keyboard or keycap flag.
      */
     public static boolean isExpressiveLookPhenotypeFlag(String flagName) {
-        return GboardRoundedKeysSettings.isRoundedKeyPhenotypeFlag(flagName)
-                || FLAG_TOP_ROUNDED_KEYBOARD.equals(flagName)
+        return GboardRoundedKeysSettings.isRoundedKeyPhenotypeFlag(flagName) || isRoundedTopFlag(flagName);
+    }
+
+    private static boolean isRoundedTopFlag(String flagName) {
+        return FLAG_TOP_ROUNDED_KEYBOARD.equals(flagName)
                 || FLAG_ALWAYS_TOP_ROUNDED_KEYBOARD.equals(flagName)
                 || FLAG_TOP_ROUNDED_KEYBOARD_RADIUS.equals(flagName);
+    }
+
+    /** As the settings have it now: the top may be rounded without the keys. */
+    public static Object computeOverrideValue(Context context, String flagName, Object originalResult) {
+        return computeOverrideValue(flagName, originalResult,
+                isRoundedTopFlag(flagName) ? isTopRounded(context) : isEnabled(context));
     }
 
     public static Object computeOverrideValue(String flagName, Object originalResult, boolean enabled) {

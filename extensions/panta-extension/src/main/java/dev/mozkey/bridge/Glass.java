@@ -67,6 +67,8 @@ final class Glass {
     static final String LETTER = "strip.glass_letters";
     /** The accent: a colour as #RRGGBB; none: the one proposed for the picture. */
     static final String ACCENT_KEY = "strip.glass_accent";
+    /** What is mixed into the blur at the upper and the lower end: #RRGGBB; none: what the letters need. */
+    static final String MIST_COLOUR = "strip.glass_mist_colour", LOW_MIST_COLOUR = "strip.glass_low_mist_colour";
     static final String[] PICTURES = {"citrus", "waves", "night", "petals", "dusk"};
     static final String[] PICTURE_NAMES = {"柑橘", "青海波", "夜の街", "花", "夕焼け"};
     static final String[] KINDS = {"clear", "hybrid", "frosted"};
@@ -106,10 +108,13 @@ final class Glass {
     /** Of the ground under what is no glass: how far it is blurred, and how far down that runs out (dp). */
     static final Knob MIST = new Knob("strip.glass_mist", "ぼかしの強さ", 0, 28, "", 14, 14, 14);
     static final Knob FADE = new Knob("strip.glass_fade", "フェードの長さ", 0, 90, "", 34, 34, 34);
+    /** How much of the colour chosen for it is mixed in. */
+    static final Knob MIST_TINT = new Knob("strip.glass_mist_tint", "色の濃さ", 0, 100, "%", 45, 45, 45);
     static final Knob[] GROUND = {MIST, FADE};
     /** The same at the lower end, coming in upwards from the strip under the keyboard. */
     static final Knob LOW_MIST = new Knob("strip.glass_low_mist", "ぼかしの強さ", 0, 28, "", 14, 14, 14);
     static final Knob LOW_FADE = new Knob("strip.glass_low_fade", "フェードの長さ", 0, 90, "", 34, 34, 34);
+    static final Knob LOW_MIST_TINT = new Knob("strip.glass_low_mist_tint", "色の濃さ", 0, 100, "%", 45, 45, 45);
     static final Knob[] FOOT = {LOW_MIST, LOW_FADE};
     /** Popups: their blurred ground, and what is seen through the glass in them. All else is as for the keys. */
     static final Knob POP_MIST = new Knob("strip.glass_pop_mist", "土台のぼかし", 0, 28, "", 20, 20, 20);
@@ -122,7 +127,7 @@ final class Glass {
     /** Everything a slider sets. */
     static List<Knob> knobs() {
         List<Knob> all = new ArrayList<>();
-        for (Knob[] k : new Knob[][] {PLACE, GROUND, FOOT, POPUP, LOOK, {TONE}}) all.addAll(java.util.Arrays.asList(k));
+        for (Knob[] k : new Knob[][] {PLACE, GROUND, FOOT, POPUP, LOOK, {TONE, MIST_TINT, LOW_MIST_TINT}}) all.addAll(java.util.Arrays.asList(k));
         return all;
     }
 
@@ -135,6 +140,7 @@ final class Glass {
         int kind;
         float zoom, x, y, dim, bend, rim, blur, fringe, milk, light, pull, tone, glow;
         int mist, fade, lowMist, lowFade, popMist, popBlur;
+        int mistTint, lowMistTint;  // the colours mixed in, as much as their alpha says; 0: what the letters need
         boolean loupe;          // the handle between segments magnifies
         int accent;             // as chosen; 0: the one proposed for the picture
         boolean own;            // the glass is as light as [tone] says, whatever the letters
@@ -406,6 +412,8 @@ final class Glass {
         l.lowFade = value(ctx, LOW_FADE);
         l.popMist = value(ctx, POP_MIST);
         l.popBlur = value(ctx, POP_BLUR);
+        l.mistTint = tintOf(p.getString(MIST_COLOUR, null), value(ctx, MIST_TINT));
+        l.lowMistTint = tintOf(p.getString(LOW_MIST_COLOUR, null), value(ctx, LOW_MIST_TINT));
         l.loupe = !"off".equals(p.getString(LOUPE, ""));
         try {
             l.accent = Color.parseColor(p.getString(ACCENT_KEY, "")) | 0xFF000000;
@@ -417,6 +425,16 @@ final class Glass {
         return l;
     }
 
+    /** [colour] (#RRGGBB), [percent] of it; 0 only when none is chosen. */
+    static int tintOf(String colour, int percent) {
+        if (colour == null || colour.isEmpty()) return 0;
+        try {
+            return Math.max(1, Math.round(percent * 2.55f)) << 24 | Color.parseColor(colour) & 0xFFFFFF;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
     /** A setting changed: the keyboard on the screen follows at once. Main thread. */
     static void onSettingsChanged(Context ctx) {
         Look was = look;
@@ -425,6 +443,7 @@ final class Glass {
         if (was == null || !was.picture.equals(look.picture) || was.zoom != look.zoom
                 || was.x != look.x || was.y != look.y || was.dim != look.dim || was.blur != look.blur
                 || was.mist != look.mist || was.lowMist != look.lowMist
+                || was.mistTint != look.mistTint || was.lowMistTint != look.lowMistTint
                 || was.popMist != look.popMist || was.popBlur != look.popBlur) {
             version++;
             if (sharp != null) make(ctx, width, height, scale);
@@ -461,7 +480,7 @@ final class Glass {
     }
 
     /** What belongs to a picture's look besides the sliders. */
-    private static final String[] CHOICES = {KIND, INK, LETTER, ACCENT_KEY, LOUPE};
+    private static final String[] CHOICES = {KIND, INK, LETTER, ACCENT_KEY, LOUPE, MIST_COLOUR, LOW_MIST_COLOUR};
 
     /**
      * Another picture: the look as it is now stays with the one before, and [picture] gets back its
@@ -589,8 +608,10 @@ final class Glass {
                 b = draw(app, l, w, h, density);
                 t = small(b[1], w, h);
                 pt = small(b[5], w, h);
-                g = new Bitmap[] {tints(b[2], w, h, density, letters), null, tints(b[4], w, h, density, letters)};
-                g[1] = b[3] == b[2] ? g[0] : tints(b[3], w, h, density, letters);
+                g = new Bitmap[] {l.mistTint != 0 ? even(l.mistTint) : tints(b[2], w, h, density, letters), null,
+                    tints(b[4], w, h, density, letters)};
+                g[1] = l.lowMistTint != 0 ? even(l.lowMistTint)
+                    : b[3] == b[2] && l.mistTint == 0 ? g[0] : tints(b[3], w, h, density, letters);
             } catch (Throwable e) {
                 Log.e(TAG, "make", e);
                 MozkeyBridge.trace("glass picture failed " + e);
@@ -682,6 +703,11 @@ final class Glass {
         int[] px = new int[tw * th];
         Bitmap.createScaledBitmap(calm, tw, th, true).getPixels(px, 0, tw, 0, 0, tw, th);
         return Bitmap.createBitmap(tint(px, tw, th, ink), tw, th, Bitmap.Config.ARGB_8888);
+    }
+
+    /** The same colour to lay over every place. */
+    private static Bitmap even(int colour) {
+        return Bitmap.createBitmap(new int[] {colour, colour, colour, colour}, 2, 2, Bitmap.Config.ARGB_8888);
     }
 
     /** What to lay over each place of [px] so that letters read there: as much as it and its neighbours need. */
@@ -1068,7 +1094,7 @@ final class Glass {
             // The place is moved in the shader: a matrix set on composed shaders does not reach their pictures.
             mist.setFloatUniform("org", ox, oy);
             mist.setFloatUniform("line", line, Math.max(1, l.fade * scale));
-            mist.setFloatUniform("foot", foot, Math.max(1, l.lowFade * scale), foot > 0 && l.lowMist > 0 ? 1 : 0);
+            mist.setFloatUniform("foot", foot, Math.max(1, l.lowFade * scale), foot > 0 && (l.lowMist > 0 || l.lowMistTint != 0) ? 1 : 0);
             mist.setFloatUniform("open", open);
             veil.setShader(mist);
             return veil;

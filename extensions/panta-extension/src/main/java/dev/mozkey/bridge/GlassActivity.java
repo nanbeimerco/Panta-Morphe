@@ -218,8 +218,10 @@ public final class GlassActivity extends Activity {
         note(list, () -> "設定はすべて、画像ごとに保存されます。");
         head(list, "上部（アイコン欄と候補の後ろ）");
         sliders(list, Glass.GROUND);
+        mist(list, Glass.MIST_COLOUR, Glass.MIST_TINT);
         head(list, "下部（キーボードの下の帯）");
         sliders(list, Glass.FOOT);
+        mist(list, Glass.LOW_MIST_COLOUR, Glass.LOW_MIST_TINT);
         head(list, "ポップアップ");
         sliders(list, Glass.POPUP);
         note(list, () -> "文節の区切りを動かすつまみ");
@@ -366,6 +368,46 @@ public final class GlassActivity extends Activity {
                 dot(row, Glass.LETTER_INKS[i], Glass.LETTER_NAMES[i], "文字の色 ", i == now,
                     () -> prefs.edit().putString(Glass.LETTER, Glass.LETTERS[k]).commit());
             }
+        });
+    }
+
+    private static final String[] MIST_NAMES = {"白", "黒", "灰"};
+    private static final int[] MIST_COLOURS = {0xFFFFFFFF, 0xFF000000, 0xFF808080};
+
+    /** The colour mixed into the blur at one end: what the letters need, or one of the user's, [much] of it. */
+    private void mist(LinearLayout list, String key, Glass.Knob much) {
+        TextView name = text("ぼかしの色", 14, c.onSurface);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+        nl.leftMargin = dp(4);
+        nl.topMargin = dp(8);
+        nl.bottomMargin = dp(6);
+        list.addView(name, nl);
+        list.addView(dots(row -> {
+            String now = Settings.string(this, key, "");
+            mistDot(row, key, Glass.milk(this), "自動", "", now.isEmpty());
+            for (int i = 0; i < MIST_COLOURS.length; i++) mistDot(row, key, MIST_COLOURS[i], MIST_NAMES[i], now);
+            for (int i = 0; i < Glass.ACCENTS.length; i++) mistDot(row, key, Glass.ACCENT_COLOURS[i], Glass.ACCENT_NAMES[i], now);
+        }));
+        LinearLayout own = new LinearLayout(this);
+        own.setOrientation(LinearLayout.VERTICAL);
+        sliders(own, new Glass.Knob[] {much});
+        list.addView(own);
+        refreshers.add(() -> own.setVisibility(Settings.string(this, key, "").isEmpty() ? View.GONE : View.VISIBLE));
+        note(list, () -> Settings.string(this, key, "").isEmpty() ? "「自動」は、文字が読みにくい場所だけ、文字の色に合わせて濃くなります。"
+            : "文字が読みにくいときは、色か濃さを変えてください。");
+    }
+
+    private void mistDot(LinearLayout row, String key, int colour, String name, String now) {
+        String as = String.format("#%06X", colour & 0xFFFFFF);
+        mistDot(row, key, colour, name, as, as.equals(now));
+    }
+
+    private void mistDot(LinearLayout row, String key, int colour, String name, String as, boolean on) {
+        dot(row, colour, name, "ぼかしの色 ", on, () -> {
+            SharedPreferences.Editor e = prefs.edit();
+            if (as.isEmpty()) e.remove(key);
+            else e.putString(key, as);
+            e.commit();
         });
     }
 
@@ -554,7 +596,8 @@ public final class GlassActivity extends Activity {
     private void reset() {
         SharedPreferences.Editor e = prefs.edit();
         for (Glass.Knob k : Glass.knobs()) e.remove(k.key);
-        e.remove(Glass.INK).remove(Glass.LETTER).remove(Glass.ACCENT_KEY).remove(Glass.LOUPE).commit();
+        e.remove(Glass.INK).remove(Glass.LETTER).remove(Glass.ACCENT_KEY).remove(Glass.LOUPE)
+            .remove(Glass.MIST_COLOUR).remove(Glass.LOW_MIST_COLOUR).commit();
         ink();
         show();
     }

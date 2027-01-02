@@ -32,6 +32,7 @@ import android.widget.ImageView;
 import com.akshaykadam.pixelboard.extension.settings.GboardExpressiveLookSettings;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -118,6 +119,8 @@ public final class GboardExpressiveLookRuntime {
                 }
                 View menu = null;
                 View mic = null;
+                // With the rounded top alone the buttons stay Gboard's, clear of the corners.
+                boolean look = root != null && GboardExpressiveLookSettings.isEnabled(root.getContext());
                 // Style every visible header child inside toolbarHolder (including incoming
                 // crossfade children alongside an outgoing one), preferring the last child.
                 if (holder instanceof ViewGroup && holder.isAttachedToWindow()) {
@@ -129,8 +132,10 @@ public final class GboardExpressiveLookRuntime {
                         }
                         View childMenu = findShownViewByIdName(child, MENU_KEY_ID);
                         View childMic = findShownViewByIdName(child, MIC_KEY_ID);
-                        styleSunburst(childMenu);
-                        styleSunburst(childMic);
+                        if (look) {
+                            styleSunburst(childMenu);
+                            styleSunburst(childMic);
+                        }
                         if (childMenu != null) {
                             menu = childMenu;
                         }
@@ -143,12 +148,16 @@ public final class GboardExpressiveLookRuntime {
                 } else {
                     menu = menuKey.get();
                     mic = micKey.get();
-                    styleSunburst(menu);
-                    styleSunburst(mic);
+                    if (look) {
+                        styleSunburst(menu);
+                        styleSunburst(mic);
+                    }
                 }
                 hideTopDivider(emojiRow.get());
                 spaceToolbar(holder, menu, mic);
-                scaleToolbarIcons(holder, menu, mic);
+                if (look) {
+                    scaleToolbarIcons(holder, menu, mic);
+                }
             } catch (Throwable throwable) {
                 Log.w(TAG, "[expressive] pre-draw failed", throwable);
             }
@@ -219,7 +228,7 @@ public final class GboardExpressiveLookRuntime {
 
     public static void onKeyboardView(View view) {
         try {
-            if (view == null || !GboardExpressiveLookSettings.isEnabled(view.getContext())) {
+            if (view == null || !GboardExpressiveLookSettings.isTopRounded(view.getContext())) {
                 return;
             }
             // Runs after the module has applied its rounded outline.
@@ -383,7 +392,8 @@ public final class GboardExpressiveLookRuntime {
                 targets.toolbarHolder = new WeakReference<View>(toolbarHolder);
             }
             targets.onPreDraw();
-            if (!isInsideToolbarHolder(view, targets.toolbarHolder.get())) {
+            if (GboardExpressiveLookSettings.isEnabled(view.getContext())
+                    && !isInsideToolbarHolder(view, targets.toolbarHolder.get())) {
                 animateKeyboardEntrance(view, targets.entrance);
             }
             logIfChanged("[expressive] menu=" + (targets.menuKey.get() != null)
@@ -847,7 +857,36 @@ public final class GboardExpressiveLookRuntime {
         return null;
     }
 
-    private static int[] sunburstColors(View button, boolean voiceToolbar) {
+    private static Method glassEnter;
+    private static boolean glassLookedUp;
+
+    /**
+     * Panta's glass themes: {fill, icon} as on their Enter key, or {@code null} with any other
+     * theme. Gboard's views are bare there, and read as black whatever the picture is, so nothing
+     * told one glass theme from the next. Called by name because this module does not know that one.
+     */
+    private static int[] glassColors(View button) {
+        if (button == null) {
+            return null;
+        }
+        try {
+            if (!glassLookedUp) {
+                glassLookedUp = true;
+                glassEnter = Class.forName("dev.mozkey.bridge.GlassThemes")
+                        .getMethod("enter", Context.class);
+            }
+            return glassEnter == null ? null
+                    : (int[]) glassEnter.invoke(null, button.getContext());
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static int[] sunburstColors(View button, boolean voiceToolbar) {
+        int[] glass = glassColors(button);
+        if (glass != null) {
+            return glass;
+        }
         View root = button != null ? button.getRootView() : null;
         int keyboardBg = KeyboardThemeColors.extractKeyboardBackgroundColor(root);
         int toolbarIconColor = findToolbarIconColor(root, button);

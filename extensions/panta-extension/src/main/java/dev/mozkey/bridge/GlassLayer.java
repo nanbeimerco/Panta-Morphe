@@ -34,6 +34,7 @@ final class GlassLayer extends View {
         final RectF box = new RectF();      // in the layer
         final Glass.Piece piece = new Glass.Piece();
         float radius, dense;
+        float scale = 1;                    // how small Gboard draws it (a floating keyboard)
         boolean down, action;               // action: Enter and what stands in its place, in the accent
         int held = -1;                      // the finger that came down on it
         float p, speed;                     // pressed, 0..1 (a spring: it may overshoot)
@@ -54,6 +55,8 @@ final class GlassLayer extends View {
     }
 
     private final View gboard;
+    private View floats;                    // what holds the keys while the keyboard floats
+    private final java.util.Map<View, int[]> flattened = new java.util.WeakHashMap<>();
     private final List<Key> keys = new ArrayList<>();
     private boolean stale = true, broken, fitted;  // fitted: FitKeyboard draws the keys
     private final Rect area = new Rect();   // the keyboard, in the layer
@@ -71,7 +74,7 @@ final class GlassLayer extends View {
     private float fx, fy;
     private String traced = "";
 
-    private GlassLayer(Context c, View gboard) {
+    GlassLayer(Context c, View gboard) {
         super(c);
         this.gboard = gboard;
         page = new GlassPage(this);
@@ -177,6 +180,13 @@ final class GlassLayer extends View {
         return new float[] {a[0] - b[0], a[1] - b[1] - l.start()};
     }
 
+    /** How large [v] is drawn: the keys of a floating keyboard are smaller than they think. */
+    static float scale(View v) {
+        float s = 1;
+        for (Object o = v; o instanceof View; o = ((View) o).getParent()) s *= ((View) o).getScaleX();
+        return s > 0 ? s : 1;
+    }
+
     /** The picture's top in the layer. */
     private int start() {
         return Math.max(0, top - room);
@@ -211,11 +221,53 @@ final class GlassLayer extends View {
         }
     }
 
+    /** What holds Gboard's keys: its own view or, while they float, another one in this window. */
+    private View holder() {
+        if (!SegmentStrip.floating()) {
+            floats = null;
+            return gboard;
+        }
+        if (floats == null || !floats.isShown() || floats.getRootView() != getRootView()) floats = floating(getRootView(), getWidth());
+        return floats != null ? floats : gboard;
+    }
+
+    /**
+     * The ground of the keyboard floating in the window [root], [wide] px: floating, Gboard hides its
+     * own view and shows the keys in another, drawn smaller, with a row under them to drag it by.
+     */
+    static View floating(View root, int wide) {
+        List<View> found = new ArrayList<>();
+        find(root, "SoftKeyboardView", found);
+        View best = null;
+        for (Object o = found.isEmpty() ? null : found.get(0).getParent(); o instanceof View; o = ((View) o).getParent()) {
+            int w = ((View) o).getWidth();
+            if (w > 0 && w < wide - 2) best = (View) o;
+            else if (best != null) break;
+        }
+        return best;
+    }
+
+    /** Where the keyboard is, in the layer; null: not known. */
+    private Rect place() {
+        View v = holder();
+        if (v == gboard) return SegmentStrip.keyboardArea();
+        RectF r = new RectF(0, 0, v.getWidth(), v.getHeight());
+        if (!map(v, r)) return null;
+        Rect out = new Rect();
+        r.round(out);
+        return out;
+    }
+
     /** Where [v] is drawn in the layer, inside its padding; false: not (wholly) there. */
     private boolean where(View v, RectF out) {
-        float l = v.getPaddingLeft(), t = v.getPaddingTop();
-        float r = v.getWidth() - v.getPaddingRight(), b = v.getHeight() - v.getPaddingBottom();
-        out.set(l, t, r, b);
+        out.set(v.getPaddingLeft(), v.getPaddingTop(), v.getWidth() - v.getPaddingRight(), v.getHeight() - v.getPaddingBottom());
+        return map(v, out) && out.right > 0 && out.left < getWidth();
+    }
+
+    private final int[] me = new int[2];
+
+    /** [out] in [v], taken to the layer. */
+    private boolean map(View v, RectF out) {
         Object o = v;
         while (o instanceof View && o != getParent()) {
             View w = (View) o;
@@ -224,19 +276,25 @@ final class GlassLayer extends View {
             o = w.getParent();
             if (o instanceof View && o != getParent()) out.offset(-((View) o).getScrollX(), -((View) o).getScrollY());
         }
-        return o == getParent() && out.right > 0 && out.left < getWidth();
+        if (o == getParent()) return true;
+        if (v.getRootView() != getRootView()) return false;
+        getLocationInWindow(me);  // up to the window, in another part of it
+        out.offset(-me[0], -me[1]);
+        return true;
     }
 
     private void scan() {
         List<View> found = new ArrayList<>();
-        find(gboard, "SoftKeyView", found);
-        Rect kb = SegmentStrip.keyboardArea();
+        View holder = holder();
+        find(holder, "SoftKeyView", found);
+        Rect kb = place();
         if (kb != null) area.set(kb);
         if (!area.isEmpty()) top = area.top;
         room = dp(130);
         if (top < 0 || getHeight() <= top) return;
         // The picture goes on under the system's buttons.
         boolean docked = !SegmentStrip.floating();
+        flat(holder, 0);
         bar = docked ? GlassFoot.bar(getRootView()) : null;
         input = docked ? GlassFoot.input(gboard, 0) : null;
         int deep = getHeight();
@@ -259,12 +317,13 @@ final class GlassLayer extends View {
         float first = Float.MAX_VALUE;
         StringBuilder b = new StringBuilder();
         // A page of symbols: they are keys to Gboard, but lie on the ground as emoji do.
-        boolean paged = page.find(gboard);
+        boolean paged = page.find(holder);
         if (paged) found.clear();
         List<View> seen = new ArrayList<>();
         List<GlassRows.Box> boxes = new ArrayList<>();
         for (View v : found) {
             if (!where(v, r) || r.width() < dp(14) || r.height() < dp(24)) continue;
+            if (!docked && (r.right <= area.left || r.left >= area.right)) continue;  // a page of the menu beside it
             tops.clear();
             findTagged(v, "for-candidate-key", tops);
             boolean candidate = !tops.isEmpty();
@@ -286,7 +345,8 @@ final class GlassLayer extends View {
             if (k == null) k = new Key(v);
             k.box.set(r);
             k.look();
-            k.radius = look.radius(v, r);
+            k.scale = r.width() / Math.max(1, v.getWidth() - v.getPaddingLeft() - v.getPaddingRight());
+            k.radius = look.radius(v, r, k.scale);
             k.dense = Glass.dense(getContext(), onPicture(r), 0, false, false);
             letters(v, inks);
             keys.add(k);
@@ -322,8 +382,36 @@ final class GlassLayer extends View {
         }
     }
 
+    /**
+     * With round upper corners, and floating, Gboard lifts the keyboard's ground. Its shadow is drawn a
+     * good way in under the ground too, which hides it there, but not where it is glass: no shadow then.
+     */
+    void flat(View v, int depth) {
+        if (v.getZ() > 0) {
+            if (!flattened.containsKey(v)) flattened.put(v, new int[] {v.getOutlineAmbientShadowColor(), v.getOutlineSpotShadowColor()});
+            v.setOutlineAmbientShadowColor(0);
+            v.setOutlineSpotShadowColor(0);
+        }
+        if (depth >= 2 || !(v instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) flat(g.getChildAt(i), depth + 1);
+    }
+
+    /** No glass any more: the shadows come back. */
+    void lift() {
+        for (java.util.Map.Entry<View, int[]> e : flattened.entrySet()) {
+            e.getKey().setOutlineAmbientShadowColor(e.getValue()[0]);
+            e.getKey().setOutlineSpotShadowColor(e.getValue()[1]);
+        }
+        flattened.clear();
+    }
+
     /** Where the strip under the keyboard begins, in the layer; its end if there is none. */
     private float footAt() {
+        if (floats != null) {  // the row it is dragged by
+            Rect rows = SegmentStrip.keyboardArea();
+            return rows != null && rows.bottom < area.bottom ? rows.bottom : getHeight();
+        }
         View v = input != null && input.getPaddingBottom() > 0 ? input : bar;
         if (v == null) return getHeight();
         int[] a = new int[2], me = new int[2];
@@ -333,11 +421,12 @@ final class GlassLayer extends View {
     }
 
     /** Counts the colours of the letters in [v], the large ones for more than the hints beside them. */
-    private static void letters(View v, java.util.Map<Integer, Integer> out) {
+    static void letters(View v, java.util.Map<Integer, Integer> out) {
         if (v.getVisibility() != VISIBLE) return;
         if (v instanceof android.widget.TextView) {
             android.widget.TextView t = (android.widget.TextView) v;
-            if (t.length() > 0) out.merge(t.getCurrentTextColor() | 0xFF000000, Math.round(t.getTextSize()), Integer::sum);
+            CharSequence s = t.getText();  // not length(): Gboard's large letters keep their text to themselves
+            if (s != null && s.length() > 0) out.merge(t.getCurrentTextColor() | 0xFF000000, Math.round(t.getTextSize()), Integer::sum);
         } else if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) letters(g.getChildAt(i), out);
@@ -359,19 +448,19 @@ final class GlassLayer extends View {
         }
 
         /** The key's own corners, off its background; else a little round. */
-        float radius(View v, RectF box) {
+        float radius(View v, RectF box, float scale) {
             float best = -1;
             for (View w = v; w != null; ) {
                 Drawable d = w.getBackground();
                 if (d != null) {
                     o.setEmpty();
                     d.getOutline(o);
-                    if (o.getRect(r) && r.width() > box.width() * .7f && o.getRadius() > 0) best = Math.max(best, o.getRadius());
+                    if (o.getRect(r) && r.width() * scale > box.width() * .7f && o.getRadius() > 0) best = Math.max(best, o.getRadius());
                 }
                 w = w instanceof ViewGroup && ((ViewGroup) w).getChildCount() > 0 ? ((ViewGroup) w).getChildAt(0) : null;
             }
             float most = Math.min(box.width(), box.height()) / 2;
-            return Math.min(most, best > 0 ? Math.max(best, 6 * dp) : 10 * dp);
+            return Math.min(most, (best > 0 ? Math.max(best, 6 * dp) : 10 * dp) * scale);
         }
     }
 
@@ -386,7 +475,7 @@ final class GlassLayer extends View {
     private void mics(boolean glass) {
         if (stale) {
             mics.clear();
-            findTagged(gboard, "background-icon.for-mic", mics);
+            findTagged(holder(), "background-icon.for-mic", mics);
         }
         for (View v : mics) {
             Drawable d = v.getBackground();
@@ -409,6 +498,7 @@ final class GlassLayer extends View {
             mics(glass);
             if (!glass) {
                 GlassFoot.off();
+                lift();
                 if (page.off()) invalidate();
                 if (!keys.isEmpty()) {  // no longer: the keys go back to their places
                     for (Key k : keys) {
@@ -423,7 +513,7 @@ final class GlassLayer extends View {
             }
             foot();
             if (getRootView() instanceof ViewGroup) GlassPane.look((ViewGroup) getRootView(), (View) getParent(), 0);
-            Rect kb = SegmentStrip.keyboardArea();
+            Rect kb = place();
             if (kb != null && !kb.equals(area)) stale = true;
             if (stale || listed > 0) {  // the list slides, and goes, without a new layout
                 boolean all = stale;
@@ -479,6 +569,11 @@ final class GlassLayer extends View {
     }
 
     private final Path shape = new Path();
+    private final Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    {
+        shade.setShadowLayer(dp(7), 0, dp(2), 0x4D000000);
+    }
 
     @Override
     protected void onDraw(Canvas c) {
@@ -489,6 +584,12 @@ final class GlassLayer extends View {
             float below = SegmentStrip.floating() ? corner : 0;
             shape.addRoundRect(area.left, top, area.right, area.bottom,
                 new float[] {corner, corner, corner, corner, below, below, below, below}, Path.Direction.CW);
+            if (below > 0) {  // its shadow, only around it
+                c.save();
+                c.clipOutPath(shape);
+                c.drawPath(shape, shade);
+                c.restore();
+            }
             if (broken || !c.isHardwareAccelerated() || !Glass.ready()) {
                 Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                 p.setColor(Glass.palette()[0]);
@@ -503,6 +604,7 @@ final class GlassLayer extends View {
             boolean more = Math.abs(openTo - open) > .004f;
             if (!more) open = openTo;
             Glass.ground(getContext(), c, shape, 0, -start(), open);
+            if (below > 0) c.clipPath(shape);  // what slides in from beside a floating keyboard
             page.draw(c, 0, -start());
             if (!fitted && !away) for (Key k : keys) more |= key(c, k, dt);
             if (more || t < watch) postInvalidateOnAnimation();
@@ -515,9 +617,10 @@ final class GlassLayer extends View {
     private boolean key(Canvas c, Key k, float dt) {
         boolean more = move(k, dt, fx, fy);
         Glass.piece(getContext(), c, k.piece, 0, -start());
-        if (k.v.getTranslationX() != k.gx * .35f || k.v.getTranslationY() != k.gy * .35f) {  // the letter goes along
-            k.v.setTranslationX(k.gx * .35f);
-            k.v.setTranslationY(k.gy * .35f);
+        float tx = k.gx * .35f / k.scale, ty = k.gy * .35f / k.scale;
+        if (k.v.getTranslationX() != tx || k.v.getTranslationY() != ty) {  // the letter goes along
+            k.v.setTranslationX(tx);
+            k.v.setTranslationY(ty);
         }
         return more;
     }

@@ -203,7 +203,7 @@ final class GlassPage {
     }
 
     /** The lens under what is picked in one row. */
-    private static final class Slide {
+    static final class Slide {
         View on;                          // what is picked
         boolean moving;
         private GlassLens lens;
@@ -236,6 +236,7 @@ final class GlassPage {
                 return true;
             }
             within(v, host, to);
+            most *= GlassLayer.scale(v);
             float h = Math.min(most, to.height()), w = Math.max(h, to.width());
             to.set(to.centerX() - w / 2, to.centerY() - h / 2, to.centerX() + w / 2, to.centerY() + h / 2);
             View row = v;  // it slides under the row's ends
@@ -272,8 +273,10 @@ final class GlassPage {
             return true;
         }
 
-        private static void within(View v, View host, RectF out) {
-            out.set(0, 0, v.getWidth(), v.getHeight());
+        /** Where [v] is from [host]'s corner on, as large as it is on the screen. */
+        static void within(View v, View host, RectF out) {
+            float s = GlassLayer.scale(v);
+            out.set(0, 0, v.getWidth() * s, v.getHeight() * s);
             int[] a = new int[2], b = new int[2];
             v.getLocationInWindow(a);
             host.getLocationInWindow(b);
@@ -332,10 +335,17 @@ final class GlassPage {
                 return;
             }
             float[] at = GlassLayer.on(host);
+            // The picture is not drawn smaller with a floating keyboard's bar: so in the screen's pixels.
+            float s = GlassLayer.scale(host);
+            RectF r = new RectF(getBounds());
             path.reset();
-            path.addRect(new RectF(getBounds()), Path.Direction.CW);
+            path.addRect(r.left * s, r.top * s, r.right * s, r.bottom * s, Path.Direction.CW);
+            c.save();
+            c.scale(1 / s, 1 / s);
             Glass.ground(host.getContext(), c, path, at[0], at[1], 1);
-            if (host == bar && tabs.draw(c, host, at)) host.postInvalidateOnAnimation();
+            boolean goes = host == bar && tabs.draw(c, host, at);
+            c.restore();
+            if (goes) host.postInvalidateOnAnimation();
         }
 
         @Override

@@ -56,6 +56,7 @@ final class SegmentBand extends View {
     private final Paint base = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ruby = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float baseDown, rubyDown;  // under the line of each
     private final Path path = new Path();
     private final RectF rect = new RectF();
     private final float[] radii = new float[8];
@@ -154,6 +155,10 @@ final class SegmentBand extends View {
         base.setTextSize(sp(17));
         ruby.setTextSize(sp(10));
         small.setTextSize(sp(13));
+        // Lines lie where the system's font has them, whatever room the user's own asks for.
+        baseDown = base.getFontMetrics().descent;
+        rubyDown = ruby.getFontMetrics().descent;
+        for (Paint p : new Paint[] {base, ruby, small}) KeyFont.on(ctx, p);
         setWillNotDraw(false);
     }
 
@@ -2220,7 +2225,7 @@ final class SegmentBand extends View {
                 float bw = base.measureText(t), rw = ruby.measureText(r);
                 c.drawText(t, cx + (cw - bw) / 2, baseBaseline(y), base);
                 ruby.setColor((fg & 0x00FFFFFF) | 0xB0000000);
-                float rb = y + chipH - (chipH < dp(47.5f) ? dp(3) : dp(4)) - dp(22) - ruby.getFontMetrics().descent + dp(1);
+                float rb = y + chipH - (chipH < dp(47.5f) ? dp(3) : dp(4)) - dp(22) - rubyDown + dp(1);
                 c.drawText(r, cx + (cw - rw) / 2, rb, ruby);
             }
             c.restore();
@@ -2230,13 +2235,13 @@ final class SegmentBand extends View {
 
     private float baseBaseline(float y) {
         float padB = chipH < dp(47.5f) ? dp(3) : dp(4);
-        return y + chipH - padB - base.getFontMetrics().descent;
+        return y + chipH - padB - baseDown;
     }
 
     private void drawChipText(Canvas c, int i, float x, float w, float y, int fg, int rubyFg) {
         float cx = x + (w - partW[i]) / 2;
         float bb = baseBaseline(y);
-        float rb = y + chipH - (chipH < dp(47.5f) ? dp(3) : dp(4)) - dp(22) - ruby.getFontMetrics().descent + dp(1);
+        float rb = y + chipH - (chipH < dp(47.5f) ? dp(3) : dp(4)) - dp(22) - rubyDown + dp(1);
         int at = st[i];
         for (String[] part : parts[i]) {
             float bw = base.measureText(part[0]), rw = ruby.measureText(part[1]);

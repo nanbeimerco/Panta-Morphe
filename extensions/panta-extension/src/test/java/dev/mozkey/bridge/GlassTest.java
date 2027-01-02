@@ -57,6 +57,175 @@ public class GlassTest {
     }
 
     @Test
+    public void aMistColourIsMixedInByItsShare() {
+        assertEquals(0, Glass.tintOf(null, 45));
+        assertEquals(0, Glass.tintOf("", 45));
+        assertEquals(0, Glass.tintOf("no colour", 45));
+        assertEquals(0xFF2F7BFF, Glass.tintOf("#2F7BFF", 100));
+        assertEquals(0x80000000, Glass.tintOf("#000000", 50));
+        assertTrue("chosen, if none of it", Glass.tintOf("#FFFFFF", 0) != 0);
+    }
+
+    @Test
+    public void mistColoursStayWithTheirPicture() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences p = Settings.prefs(ctx);
+        p.edit().clear().putString(Glass.PICTURE, "waves").putString(Glass.MIST_COLOUR, "#2F7BFF")
+            .putInt(Glass.MIST_TINT.key, 70).putString(Glass.LOW_MIST_COLOUR, "#000000").commit();
+        Glass.change(ctx, "night");  // new: starts with the look there is
+        assertEquals("#2F7BFF", p.getString(Glass.MIST_COLOUR, null));
+        p.edit().remove(Glass.MIST_COLOUR).remove(Glass.LOW_MIST_COLOUR).remove(Glass.MIST_TINT.key).commit();
+        Glass.change(ctx, "waves");
+        assertEquals("#2F7BFF", p.getString(Glass.MIST_COLOUR, null));
+        assertEquals("#000000", p.getString(Glass.LOW_MIST_COLOUR, null));
+        assertEquals(70, p.getInt(Glass.MIST_TINT.key, 0));
+        Glass.change(ctx, "night");
+        assertEquals(null, p.getString(Glass.MIST_COLOUR, null));
+        assertEquals(null, p.getString(Glass.LOW_MIST_COLOUR, null));
+        p.edit().clear().commit();
+    }
+
+    /** Its shadow's two colours, as set (Robolectric keeps none). */
+    private static final class Ground extends android.widget.FrameLayout {
+        int ambient = 0xFF000000, spot = 0xFF000000;
+
+        Ground(android.content.Context c) {
+            super(c);
+        }
+
+        @Override
+        public void setOutlineAmbientShadowColor(int c) {
+            ambient = c;
+        }
+
+        @Override
+        public void setOutlineSpotShadowColor(int c) {
+            spot = c;
+        }
+
+        @Override
+        public int getOutlineAmbientShadowColor() {
+            return ambient;
+        }
+
+        @Override
+        public int getOutlineSpotShadowColor() {
+            return spot;
+        }
+    }
+
+    /** The lifted ground of a keyboard with round corners has no shadow to be seen through the glass. */
+    @Test
+    public void theGroundCastsNoShadow() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        Ground input = new Ground(ctx), ground = new Ground(ctx), key = new Ground(ctx);
+        ground.setElevation(24);
+        input.addView(ground);
+        ground.addView(key);
+        GlassLayer layer = new GlassLayer(ctx, input);
+        layer.flat(input, 0);
+        layer.flat(input, 0);  // again with the next layout
+        assertEquals(0, ground.ambient);
+        assertEquals(0, ground.spot);
+        assertEquals("nothing else is touched", 0xFF000000, key.spot);
+        assertEquals(0xFF000000, input.ambient);
+        layer.lift();
+        assertEquals("back without the glass", 0xFF000000, ground.ambient);
+        assertEquals(0xFF000000, ground.spot);
+    }
+
+    /** As Gboard's large key letters are: the text is not where a TextView has it. */
+    private static final class Large extends android.widget.TextView {
+        private final String own;
+
+        Large(android.content.Context c, String own, int colour) {
+            super(c);
+            this.own = own;
+            setTextColor(colour);
+        }
+
+        @Override
+        public CharSequence getText() {
+            return own == null ? super.getText() : own;
+        }
+    }
+
+    /** The colour of the keys' letters, not that of the small digits beside them. */
+    @Test
+    public void largeLettersCount() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        android.widget.FrameLayout key = new android.widget.FrameLayout(ctx);
+        Large letter = new Large(ctx, "q", 0xFF14130F);
+        letter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 69);
+        android.widget.TextView digit = new android.widget.TextView(ctx);
+        digit.setText("1");
+        digit.setTextColor(0xCC333333);
+        digit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30);
+        key.addView(letter);
+        key.addView(digit);
+        key.addView(new Large(ctx, "", 0xFF00FF00));
+        java.util.Map<Integer, Integer> seen = new java.util.HashMap<>();
+        GlassLayer.letters(key, seen);
+        assertEquals(java.util.Map.of(0xFF14130F, 69, 0xFF333333, 30), seen);
+    }
+
+    /** By this name the layer knows Gboard's keyboards. */
+    private static final class SoftKeyboardView extends android.view.View {
+        SoftKeyboardView(android.content.Context c) {
+            super(c);
+        }
+    }
+
+    private static android.widget.FrameLayout in(android.view.ViewGroup p, int w, int h) {
+        android.widget.FrameLayout f = new android.widget.FrameLayout(p.getContext());
+        p.addView(f);
+        f.layout(0, 0, w, h);
+        return f;
+    }
+
+    /** What is picked on a page of a floating keyboard, drawn smaller: its lens is where it is seen. */
+    @Test
+    public void smallerWhileFloating() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
+        root.layout(0, 0, 1080, 2320);
+        android.widget.FrameLayout page = in(root, 1239, 750), bar = in(page, 1239, 161);
+        android.view.View tab = new android.view.View(ctx);
+        bar.addView(tab);
+        tab.layout(200, 10, 340, 110);
+        assertEquals(1, GlassLayer.scale(tab), 0);
+        page.setScaleX(.5f);
+        page.setScaleY(.5f);
+        assertEquals(.5f, GlassLayer.scale(tab), 0);
+        assertEquals(1, GlassLayer.scale(root), 0);
+        android.graphics.RectF at = new android.graphics.RectF();
+        GlassPage.Slide.within(tab, bar, at);
+        assertEquals("its size as it is seen", 70, at.width(), .5f);
+        assertEquals(50, at.height(), .5f);
+    }
+
+    /** Gboard's floating keyboard, as it is on a Galaxy: wider than its place, and drawn smaller. */
+    @Test
+    public void floatingKeyboardIsFound() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
+        root.layout(0, 0, 1080, 2320);
+        android.widget.FrameLayout docked = in(root, 1080, 2176);
+        SoftKeyboardView old = new SoftKeyboardView(ctx);
+        docked.addView(old);
+        old.layout(0, 0, 1080, 700);
+        android.widget.FrameLayout moved = in(in(root, 1080, 2176), 1080, 2176);
+        android.widget.FrameLayout ground = in(moved, 743, 702), rows = in(in(ground, 743, 702), 743, 450);
+        assertEquals("docked: nothing floats", null, GlassLayer.floating(root, 1080));
+        docked.setVisibility(android.view.View.INVISIBLE);
+        assertEquals("not there yet", null, GlassLayer.floating(root, 1080));
+        SoftKeyboardView keys = new SoftKeyboardView(ctx);
+        rows.addView(keys);
+        keys.layout(0, 0, 1239, 750);
+        assertEquals(ground, GlassLayer.floating(root, 1080));
+    }
+
+    @Test
     public void noMoreMilkThanNeeded() {
         assertEquals(.06f, Glass.milkFor(picture((x, y) -> 0xFFFFFFFF), W, H, 4, 4, 30, 20, 0xFF14130F, .06f), 0);
         assertEquals(.06f, Glass.milkFor(picture((x, y) -> 0xFF000000), W, H, 4, 4, 30, 20, 0xFFFFFFFF, .06f), 0);
@@ -205,6 +374,27 @@ public class GlassTest {
         Glass.seen(0xFF12264F);
         assertEquals(0xFF12264F, Glass.ink());
         assertEquals(false, Glass.lightInk());
+    }
+
+    /** What Expressive Look's shapes take; called by name from the other extension. */
+    @Test
+    public void entersColourForOthers() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences p = StockEngine.gboard(c);
+        try {
+            p.edit().putString(Glass.THEME, Glass.theme(0, 0)).commit();
+            Glass.forget();
+            int[] e = (int[]) GlassThemes.class.getMethod("enter", android.content.Context.class).invoke(null, c);
+            assertEquals(2, e.length);
+            assertEquals(Glass.accent(), e[0]);
+            assertEquals(Glass.ink(), e[1]);
+            p.edit().putString(Glass.THEME, "builtin_other.binarypb").commit();
+            Glass.forget();
+            assertEquals("no glass", null, GlassThemes.enter(c));
+        } finally {
+            p.edit().remove(Glass.THEME).commit();
+            Glass.forget();
+        }
     }
 
     @Test

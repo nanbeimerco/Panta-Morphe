@@ -912,6 +912,8 @@ final class LongPress {
             float sd = ctx.getResources().getDisplayMetrics().scaledDensity;
             text.setTextSize(20 * sd);
             small.setTextSize(14 * sd);
+            KeyFont.on(ctx, text);
+            KeyFont.on(ctx, small);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(d);
             mark = new LucideIcon(LucideIcon.ARROW_UP_RIGHT, onBg);

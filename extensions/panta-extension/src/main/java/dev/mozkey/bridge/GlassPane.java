@@ -94,13 +94,19 @@ final class GlassPane extends Drawable {
         g.box.set(getBounds());
         float round = radius();
         if (!r.isEmpty() && outline.getRect(r)) g.box.set(r);  // its own shape may be inset
+        // Over a floating keyboard it is drawn smaller, but not the picture: so in the screen's pixels.
+        float s = GlassLayer.scale(host);
+        g.box.set(g.box.left * s, g.box.top * s, g.box.right * s, g.box.bottom * s);
+        c.save();
+        c.scale(1 / s, 1 / s);
         // The bubble over a key is glass; a row to pick from lies calm, like the strip's ground.
         if (g.box.width() > 1.4f * g.box.height()) {
-            calm(host, c, g.box, round, at);
-            return;
+            calm(host, c, g.box, round * s, at);
+        } else {
+            g.round(round * s);
+            pane(host, c, g, at);
         }
-        g.round(round);
-        pane(host, c, g, at);
+        c.restore();
     }
 
     private static final Path shape = new Path();

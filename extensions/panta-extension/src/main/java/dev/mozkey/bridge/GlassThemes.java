@@ -67,6 +67,14 @@ public final class GlassThemes {
         return new Card(ctx, p, name(ctx, p), inUse(ctx) && p.equals(Glass.look(ctx).picture));
     }
 
+    /**
+     * {the colour of Enter, of the sign on it} while the keyboard is glass; else null. The shapes of
+     * Expressive Look take it: of glass Gboard's own views do not tell the colour. Main thread.
+     */
+    public static int[] enter(Context ctx) {
+        return Glass.on(ctx) ? new int[] {Glass.accent() | 0xFF000000, Glass.ink() | 0xFF000000} : null;
+    }
+
     public static void open(Context ctx, int card) {
         List<String> all = pictures(ctx);
         Intent i = new Intent(ctx, GlassActivity.class)

@@ -2464,6 +2464,7 @@ public final class SegmentStrip {
         applyRaise();
         TextView t = new TextView(ctx);
         t.setText(glidePreview.isEmpty() ? "…" : glidePreview);
+        KeyFont.on(t);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         t.setTextColor((text & 0xFFFFFF) | 0x8C000000);  // faint: what a release would type
         t.setSingleLine(true);
@@ -2477,6 +2478,7 @@ public final class SegmentStrip {
     private static TextView chip(Context ctx, String label, int fill, int fg, int stroke) {
         TextView v = new TextView(ctx);
         v.setText(label);
+        KeyFont.on(v);
         v.setTextColor(fg);
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         v.setSingleLine(true);

@@ -171,6 +171,7 @@ final class WordOfferView extends LinearLayout {
         t.setSingleLine(true);
         t.setIncludeFontPadding(false);
         if (strong) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        KeyFont.on(t);
         return t;
     }
 
@@ -522,6 +523,8 @@ final class WordOfferView extends LinearLayout {
             big.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15,
                 getResources().getDisplayMetrics()));
             big.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            KeyFont.on(ctx, small);
+            KeyFont.on(ctx, big);
             setClickable(true);
         }
 

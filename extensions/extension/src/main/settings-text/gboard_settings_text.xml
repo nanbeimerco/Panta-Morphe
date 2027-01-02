@@ -36,6 +36,14 @@
         <translation locale="en">Translation unavailable</translation>
         <translation locale="ja">翻訳できませんでした</translation>
     </string>
+    <string name="gboard_patches_rounded_top_only_title">
+        <translation locale="en">Rounded top corners only</translation>
+        <translation locale="ja">上の角だけ丸める</translation>
+    </string>
+    <string name="gboard_patches_rounded_top_only_summary">
+        <translation locale="en">Round the top corners of the keyboard without the rest of Expressive look (which includes them). Restarts the keyboard to take effect.</translation>
+        <translation locale="ja">Expressive ルックをオンにせず、キーボードの上の角だけを丸めます（Expressive ルックには含まれています）。切り替えるとキーボードが自動で再起動します。</translation>
+    </string>
     <string name="gboard_patches_invert_top_corners_title">
         <translation locale="en">Invert top corners</translation>
         <translation locale="ja">上の角を逆向きに丸める</translation>

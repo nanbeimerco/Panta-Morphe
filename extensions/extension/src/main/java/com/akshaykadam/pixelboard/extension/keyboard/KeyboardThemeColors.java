@@ -193,6 +193,10 @@ public final class KeyboardThemeColors {
             return composite(c, backdropColor);
         }
         Rect prevBounds = new Rect(drawable.getBounds());
+        // A drawable tells its view of new bounds before it has them: put back, it would
+        // leave a view clipped to its background (a clipboard card) at the sample's size.
+        Drawable.Callback owner = drawable.getCallback();
+        drawable.setCallback(null);
         try {
             SampleSurface surface = SAMPLE_SURFACE.get();
             surface.bitmap.eraseColor(Color.TRANSPARENT);
@@ -214,6 +218,7 @@ public final class KeyboardThemeColors {
                 drawable.setBounds(prevBounds);
             } catch (Throwable ignored) {
             }
+            drawable.setCallback(owner);
         }
     }
 
