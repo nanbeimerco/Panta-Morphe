@@ -1,5 +1,7 @@
 # Panta-Morphe
 
+[![ダウンロード](https://img.shields.io/github/downloads/nanbeimerco/Panta-Morphe/Panta-Morphe.mpp?displayAssetName=false&label=ダウンロード&color=8957e5)](https://github.com/nanbeimerco/Panta-Morphe/releases)
+
 **PixelBoard + Mozkey / Zenz 日本語入力エンジン 統合 Morphe パッチ**（公式 Gboard 向け）
 
 > [!IMPORTANT]
